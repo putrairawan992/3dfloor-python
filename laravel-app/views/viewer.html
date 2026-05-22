@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Blueprint3D Viewer - {{PLAN_ID}}</title>
+
+  <link href="/bp3d/css/bootstrap.css" rel="stylesheet">
+
+  <script src="/bp3d/js/three.min.js"></script>
+  <script src="/bp3d/js/blueprint3d.js"></script>
+  <script src="/bp3d/js/jquery.js"></script>
+  <script src="/bp3d/js/bootstrap.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0b1220; color: #f3f4f6;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    /* ── topbar ── */
+    .topbar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 200;
+      height: 46px;
+      padding: 0 14px;
+      background: #111827;
+      border-bottom: 1px solid #374151;
+      display: flex; gap: 10px; align-items: center;
+    }
+    .topbar h1 { font-size: 15px; color: #fff; white-space: nowrap; flex-shrink: 0; }
+    .meta { display: flex; gap: 5px; flex-wrap: nowrap; overflow: hidden; min-width: 0; }
+    .pill {
+      display: inline-block; padding: 2px 7px; border-radius: 99px;
+      background: #1f2937; color: #cbd5e1; font-size: 11px; white-space: nowrap;
+    }
+    .pill b { color: #fff; }
+    .controls { margin-left: auto; display: flex; gap: 5px; flex-shrink: 0; }
+
+    /* ── 2-column layout, fills everything below topbar ── */
+    .layout {
+      position: fixed;
+      top: 46px; left: 0; right: 0; bottom: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0;
+    }
+
+    /* ── left: source image ── */
+    .source-panel {
+      background: #0a0f1c;
+      border-right: 1px solid #374151;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .panel-head {
+      padding: 6px 12px;
+      background: #111827;
+      border-bottom: 1px solid #374151;
+      font-size: 10px; color: #6b7280;
+      text-transform: uppercase; letter-spacing: .06em;
+      flex-shrink: 0;
+    }
+    .img-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px;
+      overflow: hidden;
+    }
+    .img-wrap img {
+      max-width: 100%; max-height: 100%;
+      object-fit: contain;
+      border: 1px solid #334155;
+      background: #fff;
+      border-radius: 4px;
+      display: block;
+    }
+
+    /* ── right: 3D / 2D render — fills the entire right column ── */
+    .render-panel {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #111827;
+    }
+    .render-toolbar {
+      padding: 5px 10px;
+      background: #111827;
+      border-bottom: 1px solid #374151;
+      display: flex; gap: 8px; align-items: center;
+      flex-shrink: 0;
+      height: 34px;
+    }
+    .render-toolbar .btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    #status { font-size: 11px; color: #9ca3af; }
+
+    /* viewer fills all remaining height in the right column */
+    #viewer {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      /* override example.css which sets display:none */
+      display: block !important;
+    }
+    /* Blueprint3D injects a <canvas> inside #viewer — make it fill the box */
+    #viewer canvas {
+      position: absolute !important;
+      top: 0 !important; left: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    #floorplanner {
+      position: absolute;
+      /* positioned relative to render-panel */
+      top: 34px; left: 0; right: 0; bottom: 0;
+      display: none;
+      background: #fff;
+      z-index: 10;
+    }
+    #floorplanner-canvas { width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>Blueprint3D Viewer</h1>
+  <div class="meta">
+    <span class="pill">id <b>{{PLAN_ID}}</b></span>
+    <span class="pill">backend <b>{{BACKEND}}</b></span>
+    <span class="pill">scale <b>{{SCALE}}</b> ({{CMPX}} cm/px)</span>
+    <span class="pill">corners <b>{{CORNERS}}</b></span>
+    <span class="pill">walls <b>{{WALLS}}</b></span>
+  </div>
+  <div class="controls">
+    <a href="/" class="btn btn-sm btn-default">← New Upload</a>
+    <a href="{{PLAN_URL}}" class="btn btn-sm btn-default" target="_blank">JSON</a>
+    <button id="btn-2d" class="btn btn-sm btn-default">2D Edit</button>
+    <button id="btn-3d" class="btn btn-sm btn-default active">3D View</button>
+  </div>
+</div>
+
+<div class="layout">
+
+  <!-- Left: source image -->
+  <div class="source-panel">
+    <div class="panel-head">Source Image</div>
+    <div class="img-wrap">
+      <img src="{{SOURCE_URL}}" alt="Source floor plan" />
+    </div>
+  </div>
+
+  <!-- Right: 3D / 2D viewer -->
+  <div class="render-panel" id="render-panel">
+    <div class="render-toolbar">
+      <span id="status">Loading blueprint…</span>
+    </div>
+    <div id="viewer">
+      <div id="loading-modal" style="display:none; position:absolute; inset:0; background:rgba(0,0,0,.7); z-index:5;">
+        <h1 style="color:#fff; text-align:center; margin-top:30%">Loading…</h1>
+      </div>
+    </div>
+    <div id="floorplanner">
+      <canvas id="floorplanner-canvas"></canvas>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  var bp3d = new BP3D.Blueprint3d({
+    floorplannerElement: 'floorplanner-canvas',
+    threeElement: '#viewer',
+    threeCanvasElement: 'three-canvas',
+    textureDir: "/bp3d/rooms/textures/",
+    widget: false,
+  });
+
+  // Ukuran canvas = panel #viewer (bukan tinggi window penuh).
+  if (bp3d.three && bp3d.three.options) {
+    bp3d.three.options().resize = false;
+  }
+
+  // Default Blueprint3D: maxDistance=1500 — denah real-world (cm) selalu ter-zoom max.
+  if (bp3d.three && bp3d.three.controls) {
+    bp3d.three.controls.maxDistance = 200000;
+  }
+
+  var status = document.getElementById('status');
+
+  function resizeViewer() {
+    if (bp3d && bp3d.three && bp3d.three.updateWindowSize) {
+      bp3d.three.updateWindowSize();
+    }
+  }
+
+  /** Zoom-out dengan margin agar denah terlihat utuh (mirip 2D edit). */
+  function fitCameraWithPadding() {
+    var three = bp3d.three;
+    var fp = bp3d.model.floorplan;
+    if (!three || !three.controls || !fp || !fp.getSize) return;
+
+    var camera = three.getCamera();
+    var controls = three.controls;
+    var size = fp.getSize();
+    var pan = fp.getCenter();
+    var yOffset = 150.0;
+    pan.y = yOffset;
+
+    var maxSpan = Math.max(size.x, size.z, 1);
+    var ew = three.elementWidth || 1;
+    var eh = three.elementHeight || 1;
+    var aspect = ew / eh;
+    var vFov = (camera.fov || 45) * Math.PI / 180;
+    var hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+    var margin = 1.45;
+
+    var distV = (maxSpan / 2) / Math.tan(vFov / 2) * margin;
+    var distH = (maxSpan / 2) / Math.tan(hFov / 2) * margin;
+    var distance = Math.max(distV, distH, maxSpan * 1.8);
+
+    controls.maxDistance = Math.max(200000, distance * 4);
+    controls.target = pan;
+    var offset = pan.clone().add(new THREE.Vector3(0, distance, distance));
+    camera.position.copy(offset);
+    controls.update();
+  }
+
+  if (bp3d.three) {
+    bp3d.three.centerCamera = fitCameraWithPadding;
+  }
+
+  fetch("{{PLAN_URL}}")
+    .then(function(r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.text();
+    })
+    .then(function(txt) {
+      bp3d.model.loadSerialized(txt);
+      status.textContent = "Blueprint loaded. Drag to rotate, scroll to zoom.";
+      setTimeout(function () {
+        resizeViewer();
+        fitCameraWithPadding();
+      }, 50);
+      setTimeout(fitCameraWithPadding, 250);
+    })
+    .catch(function(err) {
+      status.textContent = "Failed to load plan: " + err.message;
+      console.error(err);
+    });
+
+  // Keep canvas filling the panel on window resize.
+  window.addEventListener('resize', resizeViewer);
+
+  // ── view toggle ──
+  function setView(mode) {
+    var viewer       = document.getElementById('viewer');
+    var floorplanner = document.getElementById('floorplanner');
+    var btn2d        = document.getElementById('btn-2d');
+    var btn3d        = document.getElementById('btn-3d');
+
+    if (mode === '2d') {
+      viewer.style.display       = 'none';
+      floorplanner.style.display = 'block';
+      btn2d.classList.add('active');
+      btn3d.classList.remove('active');
+      if (bp3d.floorplanner && bp3d.floorplanner.resizeView) {
+        bp3d.floorplanner.resizeView();
+      }
+    } else {
+      viewer.style.display       = 'block';
+      floorplanner.style.display = 'none';
+      btn3d.classList.add('active');
+      btn2d.classList.remove('active');
+      setTimeout(function () {
+        resizeViewer();
+        fitCameraWithPadding();
+      }, 30);
+    }
+  }
+
+  document.getElementById('btn-2d').addEventListener('click', function() { setView('2d'); });
+  document.getElementById('btn-3d').addEventListener('click', function() { setView('3d'); });
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Floor Plan Converter</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; font-family: 'Inter', system-ui, sans-serif;
+    background: #0b1220; color: #e5e7eb;
+  }
+  .wrap { max-width: 760px; margin: 40px auto; padding: 24px; }
+  .card {
+    background: #111827; border: 1px solid #1f2937; border-radius: 12px;
+    padding: 28px; box-shadow: 0 10px 40px rgba(0,0,0,0.4);
+  }
+  h1 { margin: 0 0 6px 0; font-size: 24px; }
+  h1 small { font-weight: normal; color: #9ca3af; font-size: 13px; display:block; }
+  .form-row { margin: 20px 0; }
+  label { display: block; font-size: 13px; color: #cbd5e1; margin-bottom: 6px; }
+  input, select { width: 100%; padding: 10px 12px; background: #0f172a;
+                  border: 1px solid #334155; color: #f1f5f9; border-radius: 6px;
+                  font-size: 14px; box-sizing: border-box; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .row4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .calib-section { padding: 12px; background: #0a0f1c; border-radius: 8px;
+                   border: 1px solid #1e293b; margin-top: 6px; }
+  .calib-section[hidden] { display: none; }
+  .hint { font-size: 12px; color: #64748b; margin-top: 6px; }
+
+  /* Submit button */
+  button#submit-btn {
+    width: 100%; padding: 14px; background: #2563eb; border: 0;
+    color: #fff; font-size: 15px; font-weight: 600; border-radius: 6px;
+    cursor: pointer; margin-top: 12px; display: flex;
+    align-items: center; justify-content: center; gap: 10px;
+    transition: background .15s;
+  }
+  button#submit-btn:hover:not(:disabled) { background: #1d4ed8; }
+  button#submit-btn:disabled { background: #1e3a6e; cursor: not-allowed; opacity: .8; }
+
+  /* Spinner */
+  .spinner {
+    display: none; width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.3);
+    border-top-color: #fff; border-radius: 50%;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Progress bar */
+  .progress-wrap {
+    display: none; margin-top: 16px; background: #0f172a;
+    border-radius: 6px; overflow: hidden; height: 6px;
+  }
+  .progress-bar {
+    height: 100%; width: 0%; background: #2563eb;
+    transition: width .4s ease;
+    animation: indeterminate 1.4s ease infinite;
+  }
+  @keyframes indeterminate {
+    0%   { width: 0%;   margin-left: 0%; }
+    50%  { width: 60%;  margin-left: 20%; }
+    100% { width: 0%;   margin-left: 100%; }
+  }
+
+  .status-msg {
+    display: none; text-align: center; font-size: 13px;
+    color: #94a3b8; margin-top: 10px;
+  }
+
+  .footer { text-align: center; color: #475569; font-size: 12px; margin-top: 16px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Floor Plan Converter
+        <small>Upload a floor plan image → converted to Blueprint3D JSON by the Python service → preview in 3D</small>
+      </h1>
+
+      <form id="upload-form" action="/upload" method="POST" enctype="multipart/form-data">
+        <div class="form-row">
+          <label>Floor plan image (PNG / JPG)</label>
+          <input type="file" name="image" accept="image/*" required id="file-input" />
+        </div>
+
+        <div class="form-row row2">
+          <div>
+            <label>Backend</label>
+            <select name="backend" id="backend-select">
+              <option value="classical">Classical OpenCV (default)</option>
+              <option value="cubicasa">CubiCasa5K (butuh weights)</option>
+              <option value="structuredformer">StructuredFormer / RoomFormer (butuh weights)</option>
+            </select>
+            <div class="hint" id="backend-hint">OpenCV cepat, tanpa GPU. CubiCasa &amp; RoomFormer perlu setup di Python service.</div>
+          </div>
+          <div>
+            <label>Scale mode</label>
+            <select name="scale_mode" id="scale_mode">
+              <option value="fallback">Fallback (assumes longest wall ≈ 6 m)</option>
+              <option value="manual">Manual (cm per pixel)</option>
+              <option value="points">2-point calibration</option>
+              <option value="ocr">Auto OCR (EasyOCR)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="calib-section" id="calib-manual" hidden>
+          <label>cm per pixel</label>
+          <input type="number" name="cm_per_pixel" step="0.001" placeholder="e.g. 0.85" />
+          <div class="hint">Calculate as: real-world length (cm) ÷ length in image (pixels)</div>
+        </div>
+
+        <div class="calib-section" id="calib-points" hidden>
+          <label>2-point calibration (pixel coordinates) + real-world distance</label>
+          <div class="row4">
+            <input type="number" name="calib_x1" placeholder="x1" />
+            <input type="number" name="calib_y1" placeholder="y1" />
+            <input type="number" name="calib_x2" placeholder="x2" />
+            <input type="number" name="calib_y2" placeholder="y2" />
+          </div>
+          <label style="margin-top:8px">Real-world distance (cm)</label>
+          <input type="number" name="calib_cm" placeholder="e.g. 400 (= 4 m)" />
+          <div class="hint">Pick two points on the image (e.g. in the blueprint editor) and enter the known real-world distance between them.</div>
+        </div>
+
+        <button type="submit" id="submit-btn">
+          <span class="spinner" id="spinner"></span>
+          <span id="btn-label">Convert &amp; Open Viewer</span>
+        </button>
+
+        <div class="progress-wrap" id="progress-wrap">
+          <div class="progress-bar" id="progress-bar"></div>
+        </div>
+        <div class="status-msg" id="status-msg">Converting floor plan… this may take a few seconds.</div>
+      </form>
+
+      <div class="footer">
+        Make sure the Python service at <code>http://127.0.0.1:8007</code> is running.
+      </div>
+    </div>
+  </div>
+
+<script>
+  // Scale mode toggle
+  const select = document.getElementById('scale_mode');
+  const sections = {
+    manual: document.getElementById('calib-manual'),
+    points: document.getElementById('calib-points'),
+  };
+  function refresh() {
+    Object.values(sections).forEach(s => s.hidden = true);
+    if (sections[select.value]) sections[select.value].hidden = false;
+  }
+  select.addEventListener('change', refresh);
+  refresh();
+
+  const backendSelect = document.getElementById('backend-select');
+  const backendHint   = document.getElementById('backend-hint');
+  const backendHints = {
+    classical: 'OpenCV cepat, tanpa GPU — cocok untuk prototipe denah 2D.',
+    cubicasa: 'Segmentasi dinding CubiCasa5K — butuh weights + pip install requirements-cubicasa.txt.',
+    structuredformer: 'RoomFormer (Structured3D) — butuh vendor/RoomFormer + checkpoint; optimal untuk scan 3D, denah 2D pakai density sintetis.',
+  };
+  function refreshBackendHint() {
+    backendHint.textContent = backendHints[backendSelect.value] || '';
+  }
+  backendSelect.addEventListener('change', refreshBackendHint);
+  refreshBackendHint();
+
+  // Loading state on submit
+  const form      = document.getElementById('upload-form');
+  const btn       = document.getElementById('submit-btn');
+  const spinner   = document.getElementById('spinner');
+  const btnLabel  = document.getElementById('btn-label');
+  const progress  = document.getElementById('progress-wrap');
+  const statusMsg = document.getElementById('status-msg');
+
+  form.addEventListener('submit', function () {
+    // Show loading state immediately
+    btn.disabled = true;
+    spinner.style.display = 'block';
+    btnLabel.textContent  = 'Converting…';
+    progress.style.display = 'block';
+    statusMsg.style.display = 'block';
+  });
+</script>
+</body>
+</html>

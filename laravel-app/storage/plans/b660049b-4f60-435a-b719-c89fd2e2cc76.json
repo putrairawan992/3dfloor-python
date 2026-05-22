@@ -1,0 +1,286 @@
+{
+    "floorplan": {
+        "corners": {
+            "ec5a538a-aee9-496c-9caf-bf1e8d882b71": {
+                "x": -477,
+                "y": -457.5
+            },
+            "f8393e07-ac60-4844-81dc-9df209f3f399": {
+                "x": -477.5,
+                "y": 457.6
+            },
+            "3e0d3ecc-3fd6-413e-97b5-a348027be6dd": {
+                "x": 478.5,
+                "y": -451.4
+            },
+            "c84df3d0-61b1-4c6b-a084-55e4c8e173a2": {
+                "x": 478.5,
+                "y": 458.6
+            },
+            "b7354dd9-51c5-42ec-9bda-0afd06fd2882": {
+                "x": 464.49,
+                "y": -458.6
+            },
+            "539d104a-faa5-424c-863a-7ec49e362e3a": {
+                "x": -478.5,
+                "y": 108.6
+            },
+            "2f0363d3-f516-407a-bebe-163bdd3ff6f0": {
+                "x": 28.5,
+                "y": 108.6
+            },
+            "75c10408-3b93-4fa0-b13b-9f7af5a8e1a3": {
+                "x": -154,
+                "y": 215.1
+            },
+            "909285bd-2e8a-4324-97ec-2ab631de2127": {
+                "x": -154.5,
+                "y": 458.6
+            },
+            "f1729256-54ab-45df-9520-0bce15d1f1b0": {
+                "x": 16.5,
+                "y": 216.6
+            },
+            "dd153982-58d8-4e9b-a144-aa6a95668889": {
+                "x": -434.5,
+                "y": 458.6
+            },
+            "555aee5d-9caa-464f-802b-40ecffb667b2": {
+                "x": 455.5,
+                "y": 458.6
+            },
+            "182fc7f6-2648-40a4-b172-f1631f8f1b5f": {
+                "x": 124,
+                "y": 31.6
+            },
+            "adaab14c-45ee-4033-9455-dba6c7996468": {
+                "x": 451.5,
+                "y": 30.6
+            },
+            "ea466c4a-02ce-40fc-80e3-fd8df34600f5": {
+                "x": -274.5,
+                "y": -370.4
+            },
+            "25d67a2e-fc27-4192-af7e-419e5d425748": {
+                "x": -162.5,
+                "y": -370.4
+            },
+            "aa4d0167-ec9f-4150-8434-be1f9b338f68": {
+                "x": 123.5,
+                "y": 456.6
+            },
+            "b1952e87-fc65-43a3-8fea-25ee520b9f02": {
+                "x": 42.5,
+                "y": 370.6
+            },
+            "2cb61c75-3de6-42d0-a9d2-84b8a53a6bcf": {
+                "x": 42.5,
+                "y": 458.6
+            },
+            "1a305dd6-e03b-4383-807b-878c2ffd5854": {
+                "x": -71.5,
+                "y": 371.6
+            },
+            "dcb0ed20-e28f-48c1-af62-a0b0b771acf5": {
+                "x": -71.5,
+                "y": 457.6
+            },
+            "3f32445f-b385-49de-83b7-e85b7bfa3280": {
+                "x": -477.5,
+                "y": -117.4
+            },
+            "11a2359c-061f-46ff-9016-ad5f918c6ee2": {
+                "x": -434.5,
+                "y": -117.4
+            }
+        },
+        "walls": [
+            {
+                "corner1": "ec5a538a-aee9-496c-9caf-bf1e8d882b71",
+                "corner2": "f8393e07-ac60-4844-81dc-9df209f3f399",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "3e0d3ecc-3fd6-413e-97b5-a348027be6dd",
+                "corner2": "c84df3d0-61b1-4c6b-a084-55e4c8e173a2",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "ec5a538a-aee9-496c-9caf-bf1e8d882b71",
+                "corner2": "b7354dd9-51c5-42ec-9bda-0afd06fd2882",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "539d104a-faa5-424c-863a-7ec49e362e3a",
+                "corner2": "2f0363d3-f516-407a-bebe-163bdd3ff6f0",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "75c10408-3b93-4fa0-b13b-9f7af5a8e1a3",
+                "corner2": "909285bd-2e8a-4324-97ec-2ab631de2127",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "75c10408-3b93-4fa0-b13b-9f7af5a8e1a3",
+                "corner2": "f1729256-54ab-45df-9520-0bce15d1f1b0",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "dd153982-58d8-4e9b-a144-aa6a95668889",
+                "corner2": "555aee5d-9caa-464f-802b-40ecffb667b2",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "182fc7f6-2648-40a4-b172-f1631f8f1b5f",
+                "corner2": "adaab14c-45ee-4033-9455-dba6c7996468",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "ea466c4a-02ce-40fc-80e3-fd8df34600f5",
+                "corner2": "25d67a2e-fc27-4192-af7e-419e5d425748",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "182fc7f6-2648-40a4-b172-f1631f8f1b5f",
+                "corner2": "aa4d0167-ec9f-4150-8434-be1f9b338f68",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "b1952e87-fc65-43a3-8fea-25ee520b9f02",
+                "corner2": "2cb61c75-3de6-42d0-a9d2-84b8a53a6bcf",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "1a305dd6-e03b-4383-807b-878c2ffd5854",
+                "corner2": "dcb0ed20-e28f-48c1-af62-a0b0b771acf5",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            },
+            {
+                "corner1": "3f32445f-b385-49de-83b7-e85b7bfa3280",
+                "corner2": "11a2359c-061f-46ff-9016-ad5f918c6ee2",
+                "frontTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                },
+                "backTexture": {
+                    "url": "rooms\/textures\/wallmap.png",
+                    "stretch": true,
+                    "scale": 0
+                }
+            }
+        ],
+        "wallTextures": [],
+        "floorTextures": [],
+        "newFloorTextures": []
+    },
+    "items": []
+}

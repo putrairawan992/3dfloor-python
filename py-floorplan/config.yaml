@@ -1,0 +1,41 @@
+# Copy to config.yaml and adjust paths.
+# Environment variables override these values (prefix FLOORPLAN_).
+
+cubicasa:
+  # Path to cloned CubiCasa/CubiCasa5k repo (relative to py-floorplan/ or absolute).
+  repo_path: vendor/CubiCasa5k
+
+  # Pretrained weights (.pkl from Google Drive link in CubiCasa README).
+  weights_path: models/model_best_val_loss_var.pkl
+
+  arch: hg_furukawa_original
+  n_classes: 44
+  split: [21, 12, 11]
+
+  # cpu | cuda | cuda:0
+  device: cpu
+
+  # Test-time augmentation (4 rotations) — lebih akurat, ~4x lebih lambat.
+  use_tta: true
+
+  # Limit the longest image side during inference to reduce CPU/RAM usage.
+  # Use 0 to keep the original image size.
+  max_inference_size: 1024
+
+  # "Wall" class index in CubiCasa room segmentation output.
+  wall_room_class: 2
+
+  # Morphological cleanup after wall masking.
+  morphology_close: true
+  morphology_kernel: 3
+
+# RoomFormer / StructuredFormer (CVPR 2023, Structured3D pretrained)
+roomformer:
+  repo_path: vendor/RoomFormer
+  checkpoint_path: models/roomformer_structured3d.pth
+  density_size: 256
+  device: cpu
+  # Set true only after cloning RoomFormer + installing requirements-roomformer.txt
+  inference_enabled: false
+  morphology_close: true
+  morphology_kernel: 3

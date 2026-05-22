@@ -1,0 +1,12 @@
+{
+    "id": "1b9a9cd9-6910-4fe5-95ae-41d32f0fa77b",
+    "created_at": "2026-05-18T10:50:51+02:00",
+    "source_ext": "png",
+    "stats": {
+        "corners": 23,
+        "walls": 13,
+        "backend": "classical",
+        "scale_method": "fallback",
+        "cm_per_pixel": 0.6372908615254911
+    }
+}
