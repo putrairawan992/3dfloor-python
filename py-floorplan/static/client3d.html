@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FloorPlanTo3D — 3D Client</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Segoe UI',system-ui,sans-serif; background:#1a1a2e; color:#ccc;
+       display:flex; height:100vh; overflow:hidden; }
+.panel { padding:16px; display:flex; flex-direction:column; gap:10px; overflow:auto; }
+.panel-left { width:280px; background:#111122; border-right:1px solid #222244; flex-shrink:0; }
+.panel-right { flex:1; position:relative; background:#1a1a2e; }
+#viewer { position:absolute; inset:0; }
+.upload-zone { border:2px dashed #333366; border-radius:10px; padding:20px; text-align:center;
+               cursor:pointer; transition:all .2s; background:#0d0d1a; }
+.upload-zone:hover { border-color:#4a9eff; background:#111133; }
+.upload-zone p { color:#777; font-size:13px; margin:0; }
+.upload-zone .icon { font-size:28px; margin-bottom:4px; }
+#file-input { display:none; }
+#preview { width:100%; max-height:120px; object-fit:contain; border-radius:6px;
+           border:1px solid #222244; display:none; background:#000; }
+button { padding:8px 14px; border:none; border-radius:6px; font-size:13px; cursor:pointer; }
+.btn-primary { background:#2563eb; color:#fff; font-weight:600; }
+.btn-primary:hover { background:#1d4ed8; }
+.btn-primary:disabled { background:#333355; cursor:not-allowed; color:#666; }
+.control-group { display:flex; flex-direction:column; gap:3px; }
+.control-group label { font-size:10px; color:#666; text-transform:uppercase; letter-spacing:.05em; }
+.control-group input { padding:6px 10px; border-radius:4px; border:1px solid #333366;
+                       background:#0d0d1a; color:#ccc; font-size:12px; }
+.stats { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.stat-card { background:#0d0d1a; border-radius:6px; padding:8px; text-align:center; border:1px solid #1a1a33; }
+.stat-card .val { font-size:18px; font-weight:700; color:#4a9eff; }
+.stat-card .lbl { font-size:9px; color:#555; text-transform:uppercase; margin-top:1px; }
+#progress { display:none; }
+#progress .bar { height:3px; background:#1a1a33; border-radius:2px; overflow:hidden; }
+#progress .bar .fill { height:100%; background:#2563eb; width:0%; transition:width .3s; }
+#progress .text { font-size:10px; color:#666; margin-top:3px; }
+.toolbar { position:absolute; bottom:16px; left:50%; transform:translateX(-50%);
+           display:flex; gap:8px; background:#111122cc; padding:8px 12px;
+           border-radius:8px; border:1px solid #222244; z-index:10; backdrop-filter:blur(8px); }
+.toolbar button { background:#1a1a33; color:#aaa; border:1px solid #333366; }
+.toolbar button.active { background:#2563eb; color:#fff; border-color:#2563eb; }
+.info { font-size:10px; color:#444; line-height:1.5; }
+.info b { color:#666; }
+.furn-btn { background:#1a1a33; color:#aaa; border:1px solid #333366;
+            padding:6px; border-radius:4px; font-size:11px; cursor:pointer;
+            transition:all .15s; text-align:center; }
+.furn-btn:hover { background:#222244; border-color:#4a9eff; }
+.furn-btn.active { background:#2563eb; color:#fff; border-color:#4a9eff; }
+#furn-palette { border-top:1px solid #222244; padding-top:8px; }
+/* LLM Chat */
+#llm-chat { position:absolute; bottom:8px; right:8px; width:320px; max-height:350px;
+            background:#111122dd; border:1px solid #333366; border-radius:8px;
+            display:flex; flex-direction:column; z-index:20; backdrop-filter:blur(8px); }
+#llm-chat.minimized { max-height:32px; overflow:hidden; }
+#llm-header { padding:6px 10px; background:#1a1a33; border-radius:8px 8px 0 0;
+              font-size:11px; color:#4a9eff; cursor:pointer; display:flex;
+              justify-content:space-between; }
+#llm-messages { flex:1; overflow-y:auto; padding:6px; font-size:11px; min-height:100px; max-height:200px; }
+#llm-messages .msg { margin:4px 0; padding:6px 8px; border-radius:6px; max-width:90%; }
+#llm-messages .msg.user { background:#1a1a44; color:#aaccff; align-self:flex-end; text-align:right; }
+#llm-messages .msg.assistant { background:#112222; color:#88ccaa; }
+#llm-messages .msg.error { background:#331111; color:#ff8888; font-size:10px; }
+#llm-input { display:flex; padding:4px; gap:4px; }
+#llm-input input { flex:1; padding:6px; border-radius:4px; border:1px solid #333366;
+                    background:#0d0d1a; color:#ccc; font-size:11px; }
+#llm-input button { padding:4px 10px; font-size:11px; background:#2563eb; color:#fff;
+                     border:none; border-radius:4px; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<div class="panel panel-left">
+  <h2 style="font-size:15px;color:#4a9eff;margin:0;">FloorPlan<span style="color:#888;">To3D</span></h2>
+
+  <div class="upload-zone" id="upload-zone">
+    <div class="icon">🏠</div>
+    <p><b>Click to upload</b> floor plan</p>
+    <p style="font-size:10px;">PNG / JPG → py-floorplan + 3D viewer</p>
+  </div>
+  <input type="file" id="file-input" accept="image/*">
+  <img id="preview" alt="Preview" />
+
+  <div class="control-group">
+    <label>Wall Height (m)</label>
+    <input type="number" id="wall-height" value="3" min="1" max="10" step="0.5" />
+  </div>
+
+  <div class="control-group">
+    <label>Backend</label>
+    <select id="backend-select" style="padding:6px 10px;border-radius:4px;border:1px solid #333366;background:#0d0d1a;color:#ccc;font-size:12px;">
+      <option value="classical">Classical (Centerline)</option>
+      <option value="reconstruct">Reconstruct (Centerline)</option>
+      <option value="deepseek">DeepSeek AI (Vision)</option>
+    </select>
+  </div>
+
+  <button class="btn-primary" id="btn-convert" disabled>🔍 Detect &amp; Render 3D</button>
+
+  <div id="progress">
+    <div class="bar"><div class="fill" id="progress-fill"></div></div>
+    <div class="text" id="progress-text"></div>
+  </div>
+
+  <div class="stats" id="stats" style="display:none;">
+    <div class="stat-card"><div class="val" id="stat-walls">-</div><div class="lbl">Walls</div></div>
+    <div class="stat-card"><div class="val" id="stat-doors">-</div><div class="lbl">Doors</div></div>
+    <div class="stat-card"><div class="val" id="stat-windows">-</div><div class="lbl">Windows</div></div>
+    <div class="stat-card"><div class="val" id="stat-size">-</div><div class="lbl">Image</div></div>
+  </div>
+
+  <div class="info"><b>🖱️</b> Left-drag rotate | Scroll zoom | Right-drag pan</div>
+
+  <div id="furn-palette" style="display:none;">
+    <div class="control-group" style="margin-top:4px;">
+      <label>🪑 Furniture Palette (click to select, click floor to place)</label>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;" id="furn-items">
+      <button class="furn-btn active" data-type="chair">🪑 Chair</button>
+      <button class="furn-btn" data-type="table">🍽️ Table</button>
+      <button class="furn-btn" data-type="sofa">🛋️ Sofa</button>
+      <button class="furn-btn" data-type="bed">🛏️ Bed</button>
+      <button class="furn-btn" data-type="toilet">🚽 Toilet</button>
+      <button class="furn-btn" data-type="sink">🚰 Sink</button>
+      <button class="furn-btn" data-type="shower">🚿 Shower</button>
+      <button class="furn-btn" data-type="plant">🪴 Plant</button>
+    </div>
+    <div style="display:flex;gap:4px;margin-top:4px;">
+      <button id="btn-delete-mode" style="flex:1;background:#441111;color:#ff6666;border:1px solid #663333;padding:6px;border-radius:4px;font-size:11px;cursor:pointer;">🗑️ Delete Mode</button>
+      <button id="btn-rotate-sel" style="flex:1;background:#1a1a33;color:#aaa;border:1px solid #333366;padding:6px;border-radius:4px;font-size:11px;cursor:pointer;">↻ Rotate 90°</button>
+    </div>
+    <p style="font-size:9px;color:#555;margin:4px 0 0;">Click floor: place | Delete mode: click to remove | R key: rotate</p></div>
+</div>
+
+<div class="panel-right">
+  <div id="viewer"></div>
+  <div class="toolbar" id="toolbar" style="display:none;">
+    <button id="btn-auto-rotate">🔄 Auto Rotate</button>
+    <button id="btn-top-view">📐 Top</button>
+    <button id="btn-front-view">👁️ Front</button>
+    <button id="btn-reset-view">🏠 Reset</button>
+  </div>
+  <div id="llm-chat" class="minimized">
+    <div id="llm-header" onclick="document.getElementById('llm-chat').classList.toggle('minimized')">
+      🤖 DeepSeek AI <span style="font-size:9px;color:#666;">▼</span>
+    </div>
+    <div id="llm-messages"></div>
+    <div id="llm-input">
+      <input type="text" id="llm-prompt" placeholder="Ask about floor plan..." onkeydown="if(event.key==='Enter')sendLLM()" />
+      <button onclick="sendLLM()">Send</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════
+//  Scene Setup
+// ═══════════════════════════════════════════
+const SCALE=0.025; // cm → Three.js units (1cm = 0.025 units, 400cm = 10 units)
+const container = document.getElementById('viewer');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1a2e);
+scene.fog = new THREE.Fog(0x1a1a2e, 25, 55);
+
+const camera = new THREE.PerspectiveCamera(50, 2, 0.1, 200);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+try { renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); } catch(e) {}
+renderer.shadowMap.enabled = true;
+try { renderer.shadowMap.type = THREE.PCFSoftShadowMap; } catch(e) {}
+try { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2; } catch(e) {}
+renderer.setSize(container.clientWidth, container.clientHeight);
+container.appendChild(renderer.domElement);
+
+// ═══════════════════════════════════════════
+//  Orbit Controls
+// ═══════════════════════════════════════════
+let dragging=false, prev={x:0,y:0}, btn=0;
+let sp={theta:Math.PI/4, phi:Math.PI/3, r:18};
+let tgt=new THREE.Vector3(0,1.5,0);
+let autoRot=false, arSpeed=0.3;
+
+function updCam(){camera.position.set(tgt.x+sp.r*Math.sin(sp.phi)*Math.cos(sp.theta),tgt.y+sp.r*Math.cos(sp.phi),tgt.z+sp.r*Math.sin(sp.phi)*Math.sin(sp.theta));camera.lookAt(tgt);}
+
+renderer.domElement.addEventListener('pointerdown',e=>{dragging=true;prev.x=e.clientX;prev.y=e.clientY;btn=e.button;});
+window.addEventListener('pointerup',()=>{dragging=false;});
+window.addEventListener('pointermove',e=>{if(!dragging)return;const dx=e.clientX-prev.x,dy=e.clientY-prev.y;prev.x=e.clientX;prev.y=e.clientY;
+  if(btn===0){sp.theta-=dx*0.005;sp.phi-=dy*0.005;sp.phi=Math.max(0.05,Math.min(1.5,sp.phi));}
+  else if(btn===2){const r=new THREE.Vector3(),u=new THREE.Vector3();camera.getWorldDirection(new THREE.Vector3());r.crossVectors(camera.up,new THREE.Vector3().subVectors(camera.position,tgt).normalize()).normalize();u.copy(camera.up).normalize();const s=sp.r*0.003;tgt.addScaledVector(r,-dx*s);tgt.addScaledVector(u,dy*s);}
+  updCam();});
+renderer.domElement.addEventListener('wheel',e=>{sp.r*=(1+e.deltaY*0.001);sp.r=Math.max(2,Math.min(80,sp.r));updCam();});
+renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
+updCam();
+
+// ═══════════════════════════════════════════
+//  Lights
+// ═══════════════════════════════════════════
+scene.add(new THREE.AmbientLight(0x334466,1));
+const sun=new THREE.DirectionalLight(0xffeedd,2.5);sun.position.set(15,25,8);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.near=0.5;sun.shadow.camera.far=80;sun.shadow.camera.left=-15;sun.shadow.camera.right=15;sun.shadow.camera.top=15;sun.shadow.camera.bottom=-15;sun.shadow.bias=-0.0001;scene.add(sun);
+const light2=new THREE.DirectionalLight(0x8899cc,0.8);light2.position.set(-10,5,-5);scene.add(light2);
+const rim=new THREE.DirectionalLight(0xffffff,0.4);rim.position.set(0,2,-15);scene.add(rim);
+
+// ═══════════════════════════════════════════
+//  Floor
+// ═══════════════════════════════════════════
+const floorGeo=new THREE.PlaneGeometry(40,40);
+const floorPlane=new THREE.Mesh(floorGeo,new THREE.MeshStandardMaterial({color:0x222240,roughness:0.9,metalness:0.05}));
+floorPlane.rotation.x=-Math.PI/2;floorPlane.position.y=-0.02;floorPlane.receiveShadow=true;scene.add(floorPlane);
+// No grid — cleaner look
+
+// ═══════════════════════════════════════════
+//  Walls
+// ═══════════════════════════════════════════
+const wallGroup=new THREE.Group();scene.add(wallGroup);
+const WM=new THREE.MeshStandardMaterial({color:0xd4c5b9,roughness:0.6,metalness:0.1});
+const DM=new THREE.MeshStandardMaterial({color:0x6b3a2a,roughness:0.4,metalness:0.3});
+const WIM=new THREE.MeshStandardMaterial({color:0xaad4f0,roughness:0.2,metalness:0.5,transparent:true,opacity:0.7});
+// Furniture materials
+const FM_toilet=new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.3,metalness:0.1});
+const FM_sink=new THREE.MeshStandardMaterial({color:0xcccccc,roughness:0.2,metalness:0.4});
+const FM_shower=new THREE.MeshStandardMaterial({color:0x88bbdd,roughness:0.1,metalness:0.6,transparent:true,opacity:0.8});
+const FM_default=new THREE.MeshStandardMaterial({color:0x998877,roughness:0.5,metalness:0.2});
+
+function w(x1,y1,x2,y2,h,t){const s=SCALE,px1=x1*s,py1=y1*s,px2=x2*s,py2=y2*s,dx=px2-px1,dy=py2-py1,l=Math.sqrt(dx*dx+dy*dy);if(l<0.03)return;const m=new THREE.Mesh(new THREE.BoxGeometry(t||0.35,h,l),WM);m.position.set((px1+px2)/2,h/2,(py1+py2)/2);m.rotation.y=Math.atan2(dx,dy);m.castShadow=m.receiveShadow=true;wallGroup.add(m);}
+function d(x,y,ww,hh,rot){const s=SCALE;const m=new THREE.Mesh(new THREE.BoxGeometry(ww*s*0.8,hh||2.1,0.08),DM);m.position.set(x*s,(hh||2.1)/2,y*s);m.rotation.y=(rot||0)*Math.PI/180;m.castShadow=true;wallGroup.add(m);}
+function wi(x,y,ww,hh,rot){const s=SCALE;const m=new THREE.Mesh(new THREE.BoxGeometry(ww*s*0.7,(hh||1.2)/2,0.04),WIM);m.position.set(x*s,(hh||1.2)/2+0.8,y*s);m.rotation.y=(rot||0)*Math.PI/180;m.castShadow=true;wallGroup.add(m);}
+function clr(){while(wallGroup.children.length>0){const c=wallGroup.children[0];if(c.geometry)c.geometry.dispose();wallGroup.remove(c);}}
+
+// Furniture group
+const furnGroup=new THREE.Group();scene.add(furnGroup);
+function furn(x,y,itemName,rot){
+  const s=SCALE;
+  let mat=FM_default, ww=0.5, dd=0.4, hh=0.4;
+  const nm=(itemName||'').toLowerCase();
+  if(nm.includes('toilet')||nm.includes('wc')){mat=FM_toilet;ww=0.45;dd=0.65;hh=0.4;}
+  else if(nm.includes('sink')||nm.includes('wash')){mat=FM_sink;ww=0.55;dd=0.45;hh=0.85;}
+  else if(nm.includes('shower')||nm.includes('bathtub')||nm.includes('bath')){mat=FM_shower;ww=0.8;dd=1.6;hh=0.1;}
+  else if(nm.includes('table')){mat=new THREE.MeshStandardMaterial({color:0xDEB887,roughness:0.3});ww=1.0;dd=0.6;hh=0.05;}
+  else if(nm.includes('chair')){mat=new THREE.MeshStandardMaterial({color:0x8B4513,roughness:0.4});ww=0.35;dd=0.35;hh=0.45;}
+  else if(nm.includes('sofa')||nm.includes('couch')){mat=new THREE.MeshStandardMaterial({color:0x445566,roughness:0.6});ww=1.6;dd=0.8;hh=0.7;}
+  else if(nm.includes('bed')){mat=new THREE.MeshStandardMaterial({color:0xeeeeff,roughness:0.5});ww=1.8;dd=1.4;hh=0.5;}
+  else if(nm.includes('cabinet')||nm.includes('cupboard')){mat=new THREE.MeshStandardMaterial({color:0x8B7355,roughness:0.4});ww=0.6;dd=0.4;hh=0.9;}
+  else if(nm.includes('plant')){mat=new THREE.MeshStandardMaterial({color:0x228B22,roughness:0.5});ww=0.25;dd=0.25;hh=0.7;}
+  else if(nm.includes('stair')){ww=0.9;dd=2.5;hh=0.15;}
+  const m=new THREE.Mesh(new THREE.BoxGeometry(ww,hh,dd),mat);
+  m.position.set(x*s,hh/2,y*s);
+  m.rotation.y=(rot||0)*Math.PI/180;
+  m.castShadow=m.receiveShadow=true;
+  furnGroup.add(m);
+}
+function clrFurn(){while(furnGroup.children.length>0){const c=furnGroup.children[0];if(c.geometry)c.geometry.dispose();furnGroup.remove(c);}}
+function clrUserFurn(){while(userFurnGroup.children.length>0){const c=userFurnGroup.children[0];if(c.geometry)c.geometry.dispose();userFurnGroup.remove(c);}}
+
+// ═══════════════════════════════════════════
+//  Upload + API
+// ═══════════════════════════════════════════
+let selFile=null;
+const zone=document.getElementById('upload-zone'),fi=document.getElementById('file-input'),pv=document.getElementById('preview'),bc=document.getElementById('btn-convert');
+zone.addEventListener('click',()=>fi.click());
+zone.addEventListener('dragover',e=>{e.preventDefault();zone.style.borderColor='#4a9eff';});
+zone.addEventListener('dragleave',()=>{zone.style.borderColor='#333366';});
+zone.addEventListener('drop',e=>{e.preventDefault();zone.style.borderColor='#333366';if(e.dataTransfer.files.length)hf(e.dataTransfer.files[0]);});
+fi.addEventListener('change',()=>{if(fi.files.length)hf(fi.files[0]);});
+function hf(f){selFile=f;pv.src=URL.createObjectURL(f);pv.style.display='block';bc.disabled=false;bc.textContent='🔍 Detect & Render 3D';}
+
+bc.addEventListener('click',async()=>{if(!selFile)return;bc.disabled=true;bc.textContent='⏳ Processing...';
+  const pg=document.getElementById('progress');pg.style.display='block';
+  document.getElementById('progress-fill').style.width='20%';document.getElementById('progress-text').textContent='Detecting walls...';
+  const fd=new FormData();fd.append('image',selFile);
+  try{
+    // Use py-floorplan (port 8007) as primary — returns Blueprint3D JSON
+    // which we convert to FloorPlanTo3D-API format for rendering
+    document.getElementById('progress-text').textContent='Detecting walls via py-floorplan...';
+    const backend = document.getElementById('backend-select').value || 'classical';
+    // DeepSeek Vision uses a different endpoint
+    const convertUrl = backend === 'deepseek' ? '/convert/deepseek' : '/convert';
+    fd.append('backend', backend);fd.append('scale_mode','fallback');
+    const r2=await fetch(convertUrl,{method:'POST',body:fd});
+    if(!r2.ok)throw new Error('py-floorplan '+r2.status);
+    const j=await r2.json();
+    const fp=(j.blueprint3d||{}).floorplan||{};
+    const corners=fp.corners||{};
+    const walls=fp.walls||[];
+    const pts=[],cls=[];
+    for(const w of walls){
+      const c1=corners[w.corner1],c2=corners[w.corner2];
+      if(c1&&c2){pts.push({x1:c1.x, y1:c1.y, x2:c2.x, y2:c2.y});cls.push({name:'wall'});}
+    }
+    const data={points:pts, classes:cls, Width:j.stats?.cm_per_pixel?100:1000, Height:1000, _bp3d:j};
+    // Also extract door/window items from Blueprint3D JSON
+    const bp3dItems=j.blueprint3d?.items||[];
+    // Store for LLM context
+    lastFloorplan=j.blueprint3d;
+    document.getElementById('progress-text').textContent='Detected '+pts.length+' walls!';
+
+    document.getElementById('progress-fill').style.width='80%';document.getElementById('progress-text').textContent='Building 3D...';
+    const _pts=data.points||[],_cl=data.classes||[];
+    let wa=0,doo=0,win=0;for(const c of _cl){if(c.name==='wall')wa++;else if(c.name==='door')doo++;else if(c.name==='window')win++;}
+    // Count items from Blueprint3D too
+    for(const it of bp3dItems){
+      const t=String(it.item_type||it.type||'').toLowerCase();
+      if(t==='7'||t==='door')doo++;else if(t==='3'||t==='window')win++;
+    }
+    document.getElementById('stat-walls').textContent=wa;document.getElementById('stat-doors').textContent=doo;document.getElementById('stat-windows').textContent=win;document.getElementById('stat-size').textContent=(data.Width||'?')+'×'+(data.Height||'?');document.getElementById('stats').style.display='grid';
+    clr();clrFurn();clrUserFurn();const h=parseFloat(document.getElementById('wall-height').value)||3;
+    for(let i=0;i<_pts.length;i++){const p=_pts[i],cn=_cl[i]?_cl[i].name:'wall';
+      if(cn==='wall')w(p.x1,p.y1,p.x2,p.y2,h,0.15);
+      else if(cn==='door'){const cx=(p.x1+p.x2)/2,cy=(p.y1+p.y2)/2,ww=Math.abs(p.x2-p.x1);d(cx,cy,ww,2.1);}
+      else if(cn==='window'){const cx=(p.x1+p.x2)/2,cy=(p.y1+p.y2)/2,ww=Math.abs(p.x2-p.x1);wi(cx,cy,ww,1.2);}}
+    // Render door/window items from Blueprint3D with orientation
+    for(const it of bp3dItems){
+      const itType=it.item_type||it.type||0;
+      const itName=String(it.item_name||'').toLowerCase();
+      if(itType===7||itName.includes('door')){
+        d(it.xpos||0,it.ypos||0,25,2.1,it.rotation||0);doo++;
+      }else if(itType===3||itName.includes('window')){
+        wi(it.xpos||0,it.ypos||0,35,1.2,it.rotation||0);win++;
+      }
+    }
+    // Render furniture/other items from Blueprint3D
+    let furnCount=0;
+    for(const it of bp3dItems){
+      const itType=it.item_type||it.type||0;
+      const itName=String(it.item_name||'').toLowerCase();
+      if(itType===7||itType===3||itName.includes('door')||itName.includes('window'))continue;
+      furn(it.xpos||0,it.ypos||0,it.item_name||'Furniture',it.rotation||0);
+      furnCount++;
+    }
+    document.getElementById('progress-text').textContent=wa+' walls | '+doo+' doors | '+win+' windows | '+furnCount+' furniture';
+    if(_pts.length>0){let mx=Infinity,Mx=-Infinity,my=Infinity,My=-Infinity;for(const p of _pts){mx=Math.min(mx,p.x1,p.x2);Mx=Math.max(Mx,p.x1,p.x2);my=Math.min(my,p.y1,p.y2);My=Math.max(My,p.y1,p.y2);}tgt.set((mx+Mx)/2*SCALE,h/2,(my+My)/2*SCALE);sp.r=Math.max(Mx-mx,My-my)*SCALE*1.2;updCam();}
+    document.getElementById('progress-fill').style.width='100%';document.getElementById('progress-text').textContent=wa+' walls | '+doo+' doors | '+win+' windows';document.getElementById('toolbar').style.display='flex';
+    document.getElementById('furn-palette').style.display='block';
+    setTimeout(()=>{pg.style.display='none';},2000);bc.textContent='🔄 Detect Again';bc.disabled=false;
+  }catch(err){document.getElementById('progress-fill').style.width='0%';document.getElementById('progress-text').textContent='Error: '+err.message;bc.textContent='❌ Retry';bc.disabled=false;}
+});
+
+// ═══════════════════════════════════════════
+//  Toolbar
+// ═══════════════════════════════════════════
+document.getElementById('btn-auto-rotate').addEventListener('click',function(){autoRot=!autoRot;this.classList.toggle('active',autoRot);});
+document.getElementById('btn-top-view').addEventListener('click',()=>{sp={theta:0,phi:0.05,r:sp.r};updCam();});
+document.getElementById('btn-front-view').addEventListener('click',()=>{sp={theta:0,phi:Math.PI/4,r:sp.r};updCam();});
+document.getElementById('btn-reset-view').addEventListener('click',()=>{sp={theta:Math.PI/4,phi:Math.PI/3,r:18};tgt.set(0,1.5,0);updCam();});
+
+// ═══════════════════════════════════════════
+//  Interior Mode — Furniture Placement
+// ═══════════════════════════════════════════
+let selFurnType='chair', deleteMode=false;
+const raycaster=new THREE.Raycaster();
+const mouse=new THREE.Vector2();
+const userFurnGroup=new THREE.Group();scene.add(userFurnGroup);
+
+// Furniture type → geometry + material
+const FURN_DEFS={
+  chair:  {geo:new THREE.BoxGeometry(0.4,0.5,0.4), mat:new THREE.MeshStandardMaterial({color:0x8B4513,roughness:0.4})},
+  table:  {geo:new THREE.CylinderGeometry(0.5,0.5,0.05,16), mat:new THREE.MeshStandardMaterial({color:0xDEB887,roughness:0.3})},
+  sofa:   {geo:new THREE.BoxGeometry(1.6,0.7,0.8), mat:new THREE.MeshStandardMaterial({color:0x445566,roughness:0.6})},
+  bed:    {geo:new THREE.BoxGeometry(1.8,0.5,1.4), mat:new THREE.MeshStandardMaterial({color:0xeeeeff,roughness:0.5})},
+  toilet: {geo:new THREE.BoxGeometry(0.45,0.4,0.65), mat:new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.2})},
+  sink:   {geo:new THREE.BoxGeometry(0.55,0.5,0.45), mat:new THREE.MeshStandardMaterial({color:0xcccccc,roughness:0.3})},
+  shower: {geo:new THREE.BoxGeometry(0.8,0.05,1.6), mat:new THREE.MeshStandardMaterial({color:0x88bbdd,roughness:0.1,transparent:true,opacity:0.7})},
+  plant:  {geo:new THREE.ConeGeometry(0.25,0.7,8), mat:new THREE.MeshStandardMaterial({color:0x228B22,roughness:0.5})},
+};
+
+// Furniture palette buttons
+document.querySelectorAll('.furn-btn').forEach(b=>{
+  b.addEventListener('click',()=>{
+    document.querySelectorAll('.furn-btn').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');selFurnType=b.dataset.type;deleteMode=false;
+    document.getElementById('btn-delete-mode').style.background='#441111';
+  });
+});
+
+// Delete mode toggle
+document.getElementById('btn-delete-mode').addEventListener('click',function(){
+  deleteMode=!deleteMode;
+  this.style.background=deleteMode?'#882222':'#441111';
+  if(deleteMode){document.querySelectorAll('.furn-btn').forEach(x=>x.classList.remove('active'));}
+});
+
+// Rotate selected
+document.getElementById('btn-rotate-sel').addEventListener('click',()=>{
+  if(deleteMode)return;
+  // Find furniture near center of view
+  let closest=null,minD=5;
+  userFurnGroup.children.forEach(c=>{
+    const d=c.position.distanceTo(tgt);
+    if(d<minD){minD=d;closest=c;}
+  });
+  if(closest){closest.rotation.y+=Math.PI/2;}
+});
+
+// Click to place/delete
+renderer.domElement.addEventListener('click',e=>{
+  if(!document.getElementById('furn-palette').style.display||document.getElementById('furn-palette').style.display==='none')return;
+  // Don't place if we were dragging
+  if(e.target!==renderer.domElement)return;
+
+  const rect=renderer.domElement.getBoundingClientRect();
+  mouse.x=((e.clientX-rect.left)/rect.width)*2-1;
+  mouse.y=-((e.clientY-rect.top)/rect.height)*2+1;
+
+  raycaster.setFromCamera(mouse,camera);
+  const intersects=raycaster.intersectObject(floorPlane);
+  if(intersects.length===0)return;
+  const pt=intersects[0].point;
+
+  if(deleteMode){
+    // Find closest user furniture to delete
+    raycaster.setFromCamera(mouse,camera);
+    const furnHits=raycaster.intersectObjects(userFurnGroup.children,true);
+    if(furnHits.length>0){
+      let obj=furnHits[0].object;
+      while(obj&&obj.parent!==userFurnGroup)obj=obj.parent;
+      if(obj&&obj.parent===userFurnGroup){
+        if(obj.geometry)obj.geometry.dispose();
+        userFurnGroup.remove(obj);
+      }
+    }
+    return;
+  }
+
+  // Place furniture
+  const def=FURN_DEFS[selFurnType]||FURN_DEFS.chair;
+  const m=new THREE.Mesh(def.geo.clone(),def.mat);
+  m.position.set(pt.x,0,pt.z);
+  if(def.geo.type==='BoxGeometry'){
+    const params=def.geo.parameters;
+    m.position.y=(params.height||0.5)/2;
+  }else if(def.geo.type==='CylinderGeometry'){
+    m.position.y=0.025;
+  }else if(def.geo.type==='ConeGeometry'){
+    m.position.y=0.35;
+  }
+  m.castShadow=m.receiveShadow=true;
+  m.userData={type:selFurnType, placed:Date.now()};
+  userFurnGroup.add(m);
+});
+
+// Keyboard shortcuts
+window.addEventListener('keydown',e=>{
+  if(e.key==='r'||e.key==='R'){
+    document.getElementById('btn-rotate-sel').click();
+  }else if(e.key==='Delete'||e.key==='Backspace'){
+    if(!deleteMode){deleteMode=true;document.getElementById('btn-delete-mode').style.background='#882222';}
+  }
+});
+function animate(){requestAnimationFrame(animate);if(autoRot){sp.theta+=arSpeed*0.005;updCam();}renderer.render(scene,camera);}
+animate();
+window.addEventListener('resize',()=>{camera.aspect=container.clientWidth/Math.max(container.clientHeight,1);camera.updateProjectionMatrix();renderer.setSize(container.clientWidth,container.clientHeight);});
+
+// ═══════════════════════════════════════════
+//  LLM Chat
+// ═══════════════════════════════════════════
+let llmHistory=[], lastFloorplan=null;
+async function sendLLM(){
+  const inp=document.getElementById('llm-prompt');
+  const msg=inp.value.trim();if(!msg)return;
+  inp.value='';inp.disabled=true;
+  addLLMMsg(msg,'user');
+  llmHistory.push({role:'user',content:msg});
+  document.getElementById('llm-chat').classList.remove('minimized');
+  try{
+    const r=await fetch('/llm/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({messages:llmHistory,floorplan:lastFloorplan})});
+    const j=await r.json();
+    addLLMMsg(j.reply,j.error?'error':'assistant');
+    llmHistory.push({role:'assistant',content:j.reply});
+  }catch(e){addLLMMsg('Chat unavailable: '+e.message,'error');}
+  inp.disabled=false;inp.focus();
+}
+function addLLMMsg(text,role){
+  const div=document.createElement('div');
+  div.className='msg '+role;div.textContent=text;
+  const msgs=document.getElementById('llm-messages');
+  msgs.appendChild(div);msgs.scrollTop=msgs.scrollHeight;
+}
+</script>
+</body>
+</html>

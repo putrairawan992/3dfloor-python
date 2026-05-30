@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FloorPlanTo3D — Unity-style 3D Client</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Segoe UI',system-ui,sans-serif; background:#111; color:#eee;
+       display:flex; height:100vh; overflow:hidden; }
+.panel { background:#1a1a2e; padding:16px; display:flex; flex-direction:column; gap:12px; overflow:auto; }
+.panel-left { width:340px; border-right:1px solid #333; }
+.panel-right { flex:1; position:relative; }
+#viewer { position:absolute; inset:0; }
+.upload-zone { border:2px dashed #444; border-radius:8px; padding:24px; text-align:center;
+               cursor:pointer; transition:all .2s; }
+.upload-zone:hover { border-color:#4a9eff; background:#16213e; }
+.upload-zone p { color:#888; font-size:13px; }
+.upload-zone .icon { font-size:32px; }
+#file-input { display:none; }
+#preview { width:100%; max-height:150px; object-fit:contain; border-radius:6px;
+           border:1px solid #333; display:none; }
+button { padding:10px 16px; border:none; border-radius:6px; font-size:14px; cursor:pointer;
+         transition:all .2s; }
+.btn-primary { background:#2563eb; color:#fff; font-weight:600; }
+.btn-primary:hover { background:#1d4ed8; }
+.btn-primary:disabled { background:#444; cursor:not-allowed; }
+.control-group { display:flex; flex-direction:column; gap:4px; }
+.control-group label { font-size:11px; color:#888; text-transform:uppercase; letter-spacing:.05em; }
+.control-group input { padding:8px; border-radius:6px; border:1px solid #444; background:#0f0f23;
+                       color:#eee; font-size:13px; }
+.stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+.stat-card { background:#0f0f23; border-radius:6px; padding:10px; text-align:center; }
+.stat-card .val { font-size:20px; font-weight:700; color:#4a9eff; }
+.stat-card .lbl { font-size:10px; color:#666; }
+#progress { display:none; margin-top:4px; }
+#progress .bar { height:3px; background:#333; border-radius:2px; overflow:hidden; }
+#progress .bar .fill { height:100%; background:#4a9eff; width:0%; transition:width .3s; }
+#progress .text { font-size:11px; color:#888; margin-top:2px; }
+.info { font-size:11px; color:#666; margin-top:8px; line-height:1.6; }
+.info b { color:#888; }
+</style>
+</head>
+<body>
+
+<div class="panel panel-left">
+  <h2 style="font-size:16px;color:#4a9eff;">FloorPlanTo3D <span style="color:#888;font-weight:400;">Client</span></h2>
+
+  <div class="upload-zone" id="upload-zone">
+    <div class="icon">🏠</div>
+    <p><b>Upload floor plan</b> or drag &amp; drop</p>
+    <p style="font-size:11px;">PNG / JPG — sends to Mask R-CNN API</p>
+  </div>
+  <input type="file" id="file-input" accept="image/*">
+
+  <img id="preview" alt="Preview" />
+
+  <div class="control-group">
+    <label>API URL</label>
+    <input type="text" id="api-url" value="http://127.0.0.1:5000" />
+  </div>
+
+  <div class="control-group">
+    <label>Wall Height (meters)</label>
+    <input type="number" id="wall-height" value="3" min="1" max="10" step="0.5" />
+  </div>
+
+  <div class="control-group">
+    <label>Wall Thickness (meters)</label>
+    <input type="number" id="wall-thickness" value="0.2" min="0.05" max="1" step="0.05" />
+  </div>
+
+  <button class="btn-primary" id="btn-convert" disabled>🔍 Detect &amp; Render 3D</button>
+
+  <div id="progress">
+    <div class="bar"><div class="fill" id="progress-fill"></div></div>
+    <div class="text" id="progress-text"></div>
+  </div>
+
+  <div class="stats" id="stats" style="display:none;">
+    <div class="stat-card"><div class="val" id="stat-walls">-</div><div class="lbl">Walls</div></div>
+    <div class="stat-card"><div class="val" id="stat-doors">-</div><div class="lbl">Doors</div></div>
+    <div class="stat-card"><div class="val" id="stat-windows">-</div><div class="lbl">Windows</div></div>
+    <div class="stat-card"><div class="val" id="stat-size">-</div><div class="lbl">Image</div></div>
+  </div>
+
+  <div class="info">
+    <b>Controls:</b> Left-drag rotate | Scroll zoom | Right-drag pan<br/>
+    <b>Unity-style:</b> Each wall bbox → 3D cube mesh
+  </div>
+</div>
+
+<div class="panel-right" id="panel-right">
+  <div id="viewer"></div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════
+//  Three.js setup
+// ══════════════════════════════════════════════════════════════
+const container = document.getElementById('viewer');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1a2e);
+
+const camera = new THREE.PerspectiveCamera(60, container.clientWidth/container.clientHeight, 0.1, 1000);
+camera.position.set(15, 20, 15);
+camera.lookAt(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(container.clientWidth, container.clientHeight);
+renderer.shadowMap.enabled = true;
+container.appendChild(renderer.domElement);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.1;
+controls.target.set(0, 1.5, 0);
+controls.update();
+
+// Grid + lighting
+const grid = new THREE.GridHelper(20, 20, 0x333333, 0x222222);
+scene.add(grid);
+
+const ambientLight = new THREE.AmbientLight(0x404060, 0.6);
+scene.add(ambientLight);
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+dirLight.position.set(10, 20, 5);
+scene.add(dirLight);
+
+// Floor plane
+const floorGeo = new THREE.PlaneGeometry(20, 20);
+const floorMat = new THREE.MeshPhongMaterial({ color: 0x2a2a3e, side: THREE.DoubleSide });
+const floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.01;
+scene.add(floor);
+
+let wallGroup = new THREE.Group();
+scene.add(wallGroup);
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = container.clientWidth / container.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(container.clientWidth, container.clientHeight);
+});
+
+// ══════════════════════════════════════════════════════════════
+//  Wall creation (Unity WallMesh equivalent)
+// ══════════════════════════════════════════════════════════════
+function createWall(x1, y1, x2, y2, height, thickness) {
+  // Convert pixel coords to meters (scale: 1px = 0.01m)
+  const scale = 0.01;
+  const px1 = x1 * scale, py1 = y1 * scale;
+  const px2 = x2 * scale, py2 = y2 * scale;
+
+  const dx = px2 - px1;
+  const dy = py2 - py1;
+  const length = Math.sqrt(dx*dx + dy*dy);
+  if (length < 0.01) return;
+
+  const cx = (px1 + px2) / 2;
+  const cz = (py1 + py2) / 2;
+  const cy = height / 2;
+
+  const geo = new THREE.BoxGeometry(thickness, height, length);
+  const mat = new THREE.MeshPhongMaterial({ color: 0x8899aa });
+  const mesh = new THREE.Mesh(geo, mat);
+
+  mesh.position.set(cx, cy, cz);
+  mesh.rotation.y = Math.atan2(dx, dy);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  wallGroup.add(mesh);
+}
+
+function createDoor(x, y, width, height) {
+  const scale = 0.01;
+  const geo = new THREE.BoxGeometry(width * scale, height, 0.1);
+  const mat = new THREE.MeshPhongMaterial({ color: 0x8B4513 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x * scale, height/2, y * scale);
+  mesh.castShadow = true;
+  wallGroup.add(mesh);
+}
+
+function createWindow(x, y, width, height) {
+  const scale = 0.01;
+  const geo = new THREE.BoxGeometry(width * scale, height/2, 0.05);
+  const mat = new THREE.MeshPhongMaterial({ color: 0x87CEEB, transparent: true, opacity: 0.6 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x * scale, height, y * scale);
+  wallGroup.add(mesh);
+}
+
+function clearWalls() {
+  while(wallGroup.children.length > 0) {
+    wallGroup.remove(wallGroup.children[0]);
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  Upload + API call
+// ══════════════════════════════════════════════════════════════
+let selectedFile = null;
+
+const zone = document.getElementById('upload-zone');
+const fileInput = document.getElementById('file-input');
+const preview = document.getElementById('preview');
+const btnConvert = document.getElementById('btn-convert');
+
+zone.addEventListener('click', () => fileInput.click());
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+zone.addEventListener('drop', e => {
+  e.preventDefault(); zone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length) handleFile(fileInput.files[0]);
+});
+
+function handleFile(file) {
+  selectedFile = file;
+  preview.src = URL.createObjectURL(file);
+  preview.style.display = 'block';
+  btnConvert.disabled = false;
+  btnConvert.textContent = '🔍 Detect & Render 3D';
+}
+
+function showProgress(show) {
+  document.getElementById('progress').style.display = show ? 'block' : 'none';
+}
+function setProgress(pct, text) {
+  document.getElementById('progress-fill').style.width = pct + '%';
+  document.getElementById('progress-text').textContent = text;
+}
+
+btnConvert.addEventListener('click', async () => {
+  if (!selectedFile) return;
+
+  btnConvert.disabled = true;
+  btnConvert.textContent = '⏳ Sending to API...';
+  showProgress(true);
+  setProgress(10, 'Uploading...');
+
+  const form = new FormData();
+  form.append('image', selectedFile);
+
+  try {
+    setProgress(30, 'Waiting for Mask R-CNN...');
+    const apiUrl = document.getElementById('api-url').value || 'http://127.0.0.1:5000';
+    const r = await fetch(apiUrl, { method: 'POST', body: form });
+
+    if (!r.ok) {
+      const err = await r.text();
+      throw new Error('API error ' + r.status + ': ' + err.substring(0, 100));
+    }
+
+    setProgress(70, 'Rendering 3D walls...');
+    const data = await r.json();
+
+    // Stats
+    const points = data.points || [];
+    const classes = data.classes || [];
+    let walls = 0, doors = 0, windows = 0;
+    for (const c of classes) {
+      if (c.name === 'wall') walls++;
+      else if (c.name === 'door') doors++;
+      else if (c.name === 'window') windows++;
+    }
+
+    document.getElementById('stat-walls').textContent = walls;
+    document.getElementById('stat-doors').textContent = doors;
+    document.getElementById('stat-windows').textContent = windows;
+    document.getElementById('stat-size').textContent = (data.Width||'?') + '×' + (data.Height||'?');
+    document.getElementById('stats').style.display = 'grid';
+
+    // Render walls
+    clearWalls();
+    const wallH = parseFloat(document.getElementById('wall-height').value) || 3;
+    const wallT = parseFloat(document.getElementById('wall-thickness').value) || 0.2;
+
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      const cls = classes[i] ? classes[i].name : 'wall';
+
+      if (cls === 'wall') {
+        createWall(p.x1, p.y1, p.x2, p.y2, wallH, wallT);
+      } else if (cls === 'door') {
+        const cx = (p.x1 + p.x2) / 2;
+        const cy = (p.y1 + p.y2) / 2;
+        const w = Math.abs(p.x2 - p.x1);
+        createDoor(cx, cy, w, 2);
+      } else if (cls === 'window') {
+        const cx = (p.x1 + p.x2) / 2;
+        const cy = (p.y1 + p.y2) / 2;
+        const w = Math.abs(p.x2 - p.x1);
+        createWindow(cx, cy, w, 1.5);
+      }
+    }
+
+    // Center camera
+    if (points.length > 0) {
+      let minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity;
+      for (const p of points) {
+        minX = Math.min(minX, p.x1, p.x2);
+        maxX = Math.max(maxX, p.x1, p.x2);
+        minY = Math.min(minY, p.y1, p.y2);
+        maxY = Math.max(maxY, p.y1, p.y2);
+      }
+      const cx = (minX+maxX)/2 * 0.01;
+      const cz = (minY+maxY)/2 * 0.01;
+      const dist = Math.max(maxX-minX, maxY-minY) * 0.015;
+      controls.target.set(cx, wallH/2, cz);
+      camera.position.set(cx + dist, wallH/2 + dist*0.8, cz + dist);
+      controls.update();
+    }
+
+    setProgress(100, walls + ' walls, ' + doors + ' doors, ' + windows + ' windows');
+    setTimeout(() => showProgress(false), 2000);
+
+    btnConvert.textContent = '🔄 Detect Again';
+    btnConvert.disabled = false;
+
+  } catch(err) {
+    setProgress(0, 'Error: ' + err.message);
+    btnConvert.textContent = '❌ Retry';
+    btnConvert.disabled = false;
+    console.error(err);
+  }
+});
+</script>
+</body>
+</html>

@@ -37,7 +37,15 @@ class CubiCasaConfig:
         if not self.repo_path.is_absolute():
             self.repo_path = (root / self.repo_path).resolve()
         if not self.weights_path.is_absolute():
-            self.weights_path = (root / self.weights_path).resolve()
+            candidate = (root / self.weights_path).resolve()
+            if candidate.is_file():
+                self.weights_path = candidate
+            else:
+                alt = (self.repo_path / self.weights_path).resolve()
+                if alt.is_file():
+                    self.weights_path = alt
+                else:
+                    self.weights_path = candidate
         return self
 
 
@@ -61,10 +69,27 @@ class RoomFormerConfig:
 
 
 @dataclass
+class YoloConfig:
+    weights_path: Path
+    device: str = "cpu"
+    inference_enabled: bool = False
+    conf_threshold: float = 0.25
+    morphology_close: bool = True
+    morphology_kernel: int = 3
+
+    def resolve_paths(self, root: Path | None = None) -> "YoloConfig":
+        root = root or _ROOT
+        if not self.weights_path.is_absolute():
+            self.weights_path = (root / self.weights_path).resolve()
+        return self
+
+
+@dataclass
 class AppConfig:
     root: Path
     cubicasa: CubiCasaConfig
     roomformer: RoomFormerConfig
+    yolo: YoloConfig
 
     @classmethod
     def load(cls, config_path: Path | None = None) -> "AppConfig":
@@ -110,7 +135,17 @@ class AppConfig:
             morphology_kernel=int(roomformer_raw.get("morphology_kernel", 3)),
         ).resolve_paths(root)
 
-        return cls(root=root, cubicasa=cubicasa, roomformer=roomformer)
+        yolo_raw = {**(data.get("yolo") or {})}
+        yolo = YoloConfig(
+            weights_path=Path(yolo_raw.get("weights_path", "models/yolo/floorplan_walls.pt")),
+            device=str(yolo_raw.get("device", "cpu")),
+            inference_enabled=bool(yolo_raw.get("inference_enabled", False)),
+            conf_threshold=float(yolo_raw.get("conf_threshold", 0.25)),
+            morphology_close=bool(yolo_raw.get("morphology_close", True)),
+            morphology_kernel=int(yolo_raw.get("morphology_kernel", 3)),
+        ).resolve_paths(root)
+
+        return cls(root=root, cubicasa=cubicasa, roomformer=roomformer, yolo=yolo)
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:

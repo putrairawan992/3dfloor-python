@@ -218,11 +218,11 @@
     var aspect = ew / eh;
     var vFov = (camera.fov || 45) * Math.PI / 180;
     var hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
-    var margin = 1.45;
+    var margin = 2.0;  // bigger margin so walls aren't flush with edges
 
     var distV = (maxSpan / 2) / Math.tan(vFov / 2) * margin;
     var distH = (maxSpan / 2) / Math.tan(hFov / 2) * margin;
-    var distance = Math.max(distV, distH, maxSpan * 1.8);
+    var distance = Math.max(distV, distH, maxSpan * 2.5);
 
     controls.maxDistance = Math.max(200000, distance * 4);
     controls.target = pan;
@@ -243,11 +243,20 @@
     .then(function(txt) {
       bp3d.model.loadSerialized(txt);
       status.textContent = "Blueprint loaded. Drag to rotate, scroll to zoom.";
+
+      // Fit both 3D and 2D views after loading.
       setTimeout(function () {
         resizeViewer();
         fitCameraWithPadding();
-      }, 50);
-      setTimeout(fitCameraWithPadding, 250);
+        // Initialize 2D floorplanner view
+        try {
+          if (bp3d.floorplanner && bp3d.floorplanner.resetOrigin) {
+            bp3d.floorplanner.resetOrigin();
+            bp3d.floorplanner.resizeView();
+          }
+        } catch(e) { console.warn('2D init:', e); }
+      }, 150);
+      setTimeout(fitCameraWithPadding, 400);
     })
     .catch(function(err) {
       status.textContent = "Failed to load plan: " + err.message;

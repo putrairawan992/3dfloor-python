@@ -2,33 +2,33 @@
 
 from __future__ import annotations
 
-BACKENDS: frozenset[str] = frozenset({"classical", "cubicasa", "roomformer"})
+BACKENDS: frozenset[str] = frozenset({"classical", "reconstruct", "deepseek"})
 
 _ALIASES: dict[str, str] = {
-    "cubicasa5k": "cubicasa",
-    "cubi-casa": "cubicasa",
-    "structuredformer": "roomformer",
-    "structured-former": "roomformer",
-    "structured_former": "roomformer",
-    "room-former": "roomformer",
+    "pixel": "classical",
+    "centerline": "reconstruct",
+    "reconstruction": "reconstruct",
+    "ai": "deepseek",
+    "deep-seek": "deepseek",
 }
 
 
 def normalize_backend(name: str) -> str:
-    """Map UI/CLI names to canonical backend ids."""
-    key = name.lower().strip().replace("_", "-")
-    if key in _ALIASES:
-        key = _ALIASES[key]
-    if key not in BACKENDS:
-        raise ValueError(
-            f"Unknown backend {name!r}. Choose one of: {', '.join(sorted(BACKENDS))}"
-        )
-    return key
+    """Normalize backend name to canonical form."""
+    name = name.lower().strip()
+    if name in BACKENDS:
+        return name
+    if name in _ALIASES:
+        return _ALIASES[name]
+    raise ValueError(
+        f"Unknown backend: {name!r}. Available: {sorted(BACKENDS)}"
+    )
 
 
-def backend_labels() -> dict[str, str]:
-    return {
-        "classical": "Classical OpenCV",
-        "cubicasa": "CubiCasa5K",
-        "roomformer": "StructuredFormer / RoomFormer",
+def describe_backend(name: str) -> str:
+    """Human-readable backend description."""
+    descriptions = {
+        "classical": "Pixel-direct wall detection",
+        "reconstruct": "Centerline + junction reconstruction",
     }
+    return descriptions.get(normalize_backend(name), "Unknown")

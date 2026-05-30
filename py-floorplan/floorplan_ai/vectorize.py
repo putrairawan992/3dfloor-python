@@ -32,16 +32,16 @@ from skimage.morphology import skeletonize
 
 @dataclass
 class VectorizeConfig:
-    hough_threshold: int = 18
-    hough_min_line_length: int = 24
-    hough_max_line_gap: int = 10
+    hough_threshold: int = 12  # lower = more lines detected
+    hough_min_line_length: int = 15
+    hough_max_line_gap: int = 15
     merge_angle_tol_deg: float = 5.0
     merge_distance_tol_px: float = 12.0
     merge_gap_tol_px: float = 38.0
     snap_corner_radius_px: float = 22.0
     axis_align_tol_deg: float = 8.0
-    min_wall_length_px: float = 28.0
-    drop_diagonal: bool = True
+    min_wall_length_px: float = 15.0  # lower = keep short walls
+    drop_diagonal: bool = False  # keep all orientations for better coverage
     tjunction_snap_px: float = 28.0
     # Wall endpoint extension toward perpendicular walls so corners actually
     # coincide at intersections (needed for Blueprint3D to form room loops).
@@ -51,6 +51,10 @@ class VectorizeConfig:
     # lines and text. Keep it available only for controlled experiments.
     second_pass_min_line_length: int = 50
     second_pass_threshold: int = 35
+    # Contour-based fallback for curved / non-rectilinear walls.
+    allow_curves: bool = True
+    contour_epsilon: float = 1.5  # Douglas-Peucker accuracy (px) — lower = more precise
+    contour_fallback_min_segments: int = 10  # use contours when Hough < this
 
 
 # --------------------------------------------------------------------------- #
@@ -96,6 +100,9 @@ def mask_to_graph(
         perpendicular_snap_px=cfg.perpendicular_snap_px * scale,
         second_pass_min_line_length=cfg.second_pass_min_line_length,
         second_pass_threshold=cfg.second_pass_threshold,
+        allow_curves=cfg.allow_curves,
+        contour_epsilon=cfg.contour_epsilon,
+        contour_fallback_min_segments=cfg.contour_fallback_min_segments,
     )
 
     # --- Primary Hough pass on the thickness-filtered mask ---
@@ -154,26 +161,80 @@ def mask_to_graph(
             ]
             raw_segments = raw_segments + extra
 
-    if not raw_segments:
+    # --- Contour pass for curved / non-rectilinear walls ---
+    # For hand-drawn images, contours follow actual wall edges better than
+    # Hough lines which can drift from true wall positions.
+    contour_segments: list = []
+    if cfg.allow_curves:
+        contour_segments = _contour_segments(skel, cfg)
+
+    # --- Decide: Hough-only, contour-only, or combined ---
+    # If Hough found very few segments, contours are the primary method.
+    if len(raw_segments) < max(5, len(contour_segments) * 0.3) and contour_segments:
+        # Hand-drawn mode: contours first, Hough as supplement
+        all_segments = contour_segments + raw_segments
+    elif raw_segments and contour_segments:
+        all_segments = raw_segments + contour_segments
+    elif contour_segments:
+        all_segments = contour_segments
+    else:
+        all_segments = raw_segments
+
+    if not all_segments:
         return {"corners": {}, "walls": [], "bbox": [0, 0, 0, 0]}
 
-    merged = _merge_collinear(raw_segments, cfg)
+    # Merge Hough segments (collinear clustering), keep contour segments as-is.
+    if raw_segments:
+        merged = _merge_collinear(raw_segments, cfg)
+        if contour_segments:
+            merged = merged + list(contour_segments)
+    else:
+        merged = list(all_segments)
+
+    # --- Connectivity filter: keep only the wall network ---
+    # Measurement lines, text, and isolated symbols are not connected to
+    # the main wall graph. Keep only segments in the largest connected cluster.
+    merged = _filter_isolated_segments(merged, cfg)
+
+    # When curves are present, don't drop diagonal segments.
+    if contour_segments:
+        cfg.drop_diagonal = False
+
     merged = _filter_segments(merged, cfg)
     if not merged:
         return {"corners": {}, "walls": [], "bbox": [0, 0, 0, 0]}
 
-    axis_aligned = _axis_align(merged, cfg)
+    # Skip axis alignment when contour is primary (would distort walls).
+    if contour_segments and len(contour_segments) > len(raw_segments):
+        axis_aligned = merged
+    else:
+        axis_aligned = _axis_align(merged, cfg)
     # Snap nearly-collinear walls onto common axis grids. Two horizontal walls
     # whose Y differ by a small amount (e.g. 10 px) but are separated by a
     # large X gap (so collinear merge skipped them) are still part of the
     # same outer wall and must share a Y value.
     axis_aligned = _grid_snap_axes(axis_aligned, cfg)
+    # Bridge gaps between nearly-collinear wall segments to form longer walls.
+    axis_aligned = _bridge_gaps(axis_aligned, cfg)
     # Extend axis-aligned wall endpoints to meet perpendicular walls so that
     # intersection corners actually coincide after snapping.
     axis_aligned = _extend_to_perpendicular(axis_aligned, cfg)
     corners, walls = _snap_corners(axis_aligned, cfg)
     corners, walls = _snap_tjunctions(corners, walls, cfg)
     walls = [w for w in walls if w["corner1"] != w["corner2"]]
+    # Close small gaps: merge corners that are very close together.
+    # This helps form closed room loops for Blueprint3D.
+    corners, walls = _merge_close_corners(corners, walls, max(cfg.snap_corner_radius_px * 0.5, 3.0))
+    # Drop walls shorter than 30% of min_wall_length — these are noise fragments
+    # that don't contribute to room formation.
+    _min_wall = max(1.0, cfg.min_wall_length_px * 0.3)
+    walls = [
+        w for w in walls
+        if math.hypot(
+            corners[w["corner1"]]["x"] - corners[w["corner2"]]["x"],
+            corners[w["corner1"]]["y"] - corners[w["corner2"]]["y"],
+        ) >= _min_wall
+    ]
     corners, walls = _prune_noise_components(corners, walls)
 
     return {
@@ -191,6 +252,66 @@ def mask_to_graph(
 def _skeletonize(mask: np.ndarray) -> np.ndarray:
     binary = (mask > 0).astype(np.uint8)
     return skeletonize(binary).astype(np.uint8) * 255
+
+
+def filter_short_skeleton_components(
+    mask: np.ndarray, min_skeleton_px: int = 35
+) -> np.ndarray:
+    """Remove short skeleton fragments (text, symbols, dots) from a wall mask.
+
+    Skeletonizes the mask, finds connected skeleton components, and keeps
+    only those longer than min_skeleton_px AND elongated (not circular dots).
+    Hand-drawn floor plan photos contain text labels, dimension ticks, and
+    furniture symbols — this filter rejects them while preserving wall lines.
+    """
+    if np.count_nonzero(mask) < 100:
+        return mask
+    skel = _skeletonize(mask)
+    num, labels, stats, _ = cv2.connectedComponentsWithStats(skel, connectivity=8)
+    out = np.zeros_like(skel)
+    for i in range(1, num):
+        area = stats[i, cv2.CC_STAT_AREA]
+        w = stats[i, cv2.CC_STAT_WIDTH]
+        h = stats[i, cv2.CC_STAT_HEIGHT]
+        long_side = max(w, h)
+        short_side = max(min(w, h), 1)
+        aspect = long_side / short_side
+        # Keep only components that are LONG enough OR elongated (wall-like).
+        # Reject dots/blobs: aspect < 1.3 (roughly circular) AND area < min*2.
+        is_long = area >= min_skeleton_px
+        is_elongated = aspect >= 1.3
+        is_big = area >= min_skeleton_px * 2
+        if is_long and (is_elongated or is_big):
+            out[labels == i] = 255
+    # Dilate back to approximate wall thickness (thin lines → ~3px)
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+    return cv2.dilate(out, kernel, iterations=2)
+
+
+def _contour_segments(
+    skel: np.ndarray, cfg: VectorizeConfig
+) -> list[tuple[float, float, float, float]]:
+    """Extract wall segments from skeleton contours (curved wall fallback).
+
+    Uses findContours + Douglas-Peucker approximation to convert curved
+    wall centerlines into short straight segments.
+    """
+    contours, _ = cv2.findContours(skel, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+    segments: list[tuple[float, float, float, float]] = []
+    for cnt in contours:
+        if len(cnt) < 2:
+            continue
+        # Douglas-Peucker polyline approximation
+        epsilon = cfg.contour_epsilon
+        approx = cv2.approxPolyDP(cnt, epsilon, closed=False)
+        pts = approx.reshape(-1, 2)
+        for i in range(len(pts) - 1):
+            x1, y1 = pts[i]
+            x2, y2 = pts[i + 1]
+            seg_len = math.hypot(x2 - x1, y2 - y1)
+            if seg_len >= cfg.min_wall_length_px:
+                segments.append((float(x1), float(y1), float(x2), float(y2)))
+    return segments
 
 
 def _hough_segments(
@@ -302,6 +423,71 @@ def _collapse_cluster(cluster: list[tuple]) -> tuple[float, float, float, float]
             ax1 + ux * t_max, ay1 + uy * t_max)
 
 
+def _filter_isolated_segments(
+    segments: list[tuple[float, float, float, float]],
+    cfg: VectorizeConfig,
+) -> list[tuple[float, float, float, float]]:
+    """Remove segments not connected to the main wall network.
+
+    Wall segments form a connected graph. Measurement lines, dimension ticks,
+    and text strokes are isolated — they don't share endpoints with other
+    wall segments. Keep only segments in the largest connected cluster.
+    """
+    if len(segments) < 3:
+        return segments
+
+    n = len(segments)
+    # Build adjacency: two segments are connected if their endpoints
+    # are within snap distance (they share a corner).
+    snap_dist = cfg.snap_corner_radius_px * 0.8
+    adj: list[list[int]] = [[] for _ in range(n)]
+
+    for i in range(n):
+        s1 = segments[i]
+        for j in range(i + 1, n):
+            s2 = segments[j]
+            # Check if any endpoint of s1 is close to any endpoint of s2
+            for ep1 in ((s1[0], s1[1]), (s1[2], s1[3])):
+                for ep2 in ((s2[0], s2[1]), (s2[2], s2[3])):
+                    if math.hypot(ep1[0] - ep2[0], ep1[1] - ep2[1]) <= snap_dist:
+                        adj[i].append(j)
+                        adj[j].append(i)
+                        break
+                else:
+                    continue
+                break
+
+    # Find connected components via DFS
+    visited = [False] * n
+    components: list[list[int]] = []
+
+    for i in range(n):
+        if not visited[i]:
+            comp: list[int] = []
+            stack = [i]
+            visited[i] = True
+            while stack:
+                v = stack.pop()
+                comp.append(v)
+                for nb in adj[v]:
+                    if not visited[nb]:
+                        visited[nb] = True
+                        stack.append(nb)
+            components.append(comp)
+
+    if not components:
+        return segments
+
+    # Keep only the largest component (the wall network).
+    # Everything else is measurement lines, text, or symbols.
+    largest = max(components, key=len)
+    if len(largest) < 3:
+        return segments  # too fragmented, keep all
+
+    keep = set(largest)
+    return [segments[i] for i in range(n) if i in keep]
+
+
 def _filter_segments(
     segments: list[tuple[float, float, float, float]],
     cfg: VectorizeConfig,
@@ -367,6 +553,75 @@ def _grid_snap_axes(
         snapped_x = x_snap[k]
         _, y1, _, y2 = out[idx]
         out[idx] = (snapped_x, y1, snapped_x, y2)
+
+    return out
+
+
+def _bridge_gaps(
+    segments: list[tuple[float, float, float, float]],
+    cfg: VectorizeConfig,
+) -> list[tuple[float, float, float, float]]:
+    """Merge nearly-collinear segments separated by small gaps into longer walls.
+
+    This is critical for hand-drawn photos where walls break into fragments.
+    Two segments of similar angle that are close end-to-end get merged into
+    one spanning segment, bridging the detection gap.
+    """
+    if len(segments) < 2:
+        return segments
+
+    merge_gap = cfg.merge_gap_tol_px * 4.0  # very generous for hand-drawn
+    angle_tol = cfg.merge_angle_tol_deg * 1.5
+    dist_tol = cfg.merge_distance_tol_px * 3.0
+
+    n = len(segments)
+    parent = list(range(n))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        root_i, root_j = find(i), find(j)
+        if root_i != root_j:
+            parent[root_i] = root_j
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            s1 = segments[i]
+            s2 = segments[j]
+            a1 = _segment_angle(s1)
+            a2 = _segment_angle(s2)
+            da = min(abs(a1 - a2), 180 - abs(a1 - a2))
+            if da > angle_tol:
+                continue
+            # Check if they're on the same line (perpendicular distance)
+            mid_x = (s2[0] + s2[2]) / 2
+            mid_y = (s2[1] + s2[3]) / 2
+            if _point_line_distance(mid_x, mid_y, s1) > dist_tol:
+                continue
+            # Check end-to-end gap
+            iv1 = _project_interval(s1, s1)
+            iv2 = _project_interval(s2, s1)
+            gap = _interval_gap(iv1, iv2)
+            if gap <= merge_gap:
+                union(i, j)
+
+    # Group by root
+    groups: dict[int, list[int]] = {}
+    for i in range(n):
+        root = find(i)
+        groups.setdefault(root, []).append(i)
+
+    out: list[tuple[float, float, float, float]] = []
+    for indices in groups.values():
+        if len(indices) == 1:
+            out.append(segments[indices[0]])
+        else:
+            cluster = [segments[k] for k in indices]
+            out.append(_collapse_cluster(cluster))
 
     return out
 
@@ -606,6 +861,77 @@ def _snap_tjunctions(
             deduped.append(w)
 
     return corners, deduped
+
+
+def _merge_close_corners(
+    corners: dict, walls: list[dict], max_dist: float
+) -> tuple[dict, list[dict]]:
+    """Merge corners within max_dist pixels — closes small wall gaps for room formation."""
+    if len(corners) < 2:
+        return corners, walls
+
+    cids = list(corners.keys())
+    n = len(cids)
+
+    # Build adjacency: corners closer than max_dist
+    parent = {cid: cid for cid in cids}
+
+    def find(cid):
+        while parent[cid] != cid:
+            parent[cid] = parent[parent[cid]]
+            cid = parent[cid]
+        return cid
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    for i in range(n):
+        ci = corners[cids[i]]
+        for j in range(i + 1, n):
+            cj = corners[cids[j]]
+            d = math.hypot(ci["x"] - cj["x"], ci["y"] - cj["y"])
+            if d <= max_dist:
+                union(cids[i], cids[j])
+
+    # Group by root, compute centroid
+    groups: dict[str, list[str]] = {}
+    for cid in cids:
+        root = find(cid)
+        groups.setdefault(root, []).append(cid)
+
+    if len(groups) == len(corners):
+        return corners, walls  # nothing to merge
+
+    # Build merge map: each corner → its canonical id
+    merge_map: dict[str, str] = {}
+    new_corners: dict = {}
+    for root, members in groups.items():
+        canonical = members[0]  # keep first id
+        xs = [corners[m]["x"] for m in members]
+        ys = [corners[m]["y"] for m in members]
+        new_corners[canonical] = {"x": sum(xs) / len(xs), "y": sum(ys) / len(ys)}
+        for m in members:
+            merge_map[m] = canonical
+
+    # Update walls
+    new_walls = []
+    seen = set()
+    for w in walls:
+        c1 = merge_map.get(w["corner1"], w["corner1"])
+        c2 = merge_map.get(w["corner2"], w["corner2"])
+        if c1 == c2:
+            continue
+        key = (min(c1, c2), max(c1, c2))
+        if key in seen:
+            continue
+        seen.add(key)
+        new_walls.append({"corner1": c1, "corner2": c2,
+                          "frontTexture": w.get("frontTexture"),
+                          "backTexture": w.get("backTexture")})
+
+    return new_corners, new_walls
 
 
 def _prune_noise_components(

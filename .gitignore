@@ -1,1 +1,86 @@
-.vscode
+# ── IDE ──
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.code-workspace
+
+# ── OS ──
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+.venv/
+venv/
+venv*/
+env/
+*.whl
+
+# ── Environment ──
+.env
+.env.*
+py-floorplan/config.yaml
+py-floorplan/config.local.yaml
+
+# ── YOLO Training output (large, regeneratable) ──
+runs/
+
+# ── YOLO base models (COCO pretrained, auto-downloaded) ──
+yolo11n.pt
+yolov8n.pt
+**/yolo11*.pt
+**/yolov8*.pt
+
+# ── YOLO duplicate checkpoint (keep only best.pt) ──
+**/last.pt
+
+# ── Large model weights ──
+*.pth
+*.pkl
+*.h5
+*.pb
+*.onnx
+
+# ── Training data (large) ──
+py-floorplan/data/floorplan/
+
+# ── Debug / Temp scripts ──
+py-floorplan/debug_*.py
+py-floorplan/test_*.py
+py-floorplan/analyze_*.py
+py-floorplan/*_debug*.py
+py-floorplan/profile_*.py
+
+# ── Generated ──
+*.log
+output/
+py-floorplan/debug_overlay.png
+uploads/
+temp/
+tmp/
+
+# ── Python package dependencies (vendored) ──
+py-floorplan/vendor/
+
+# ── Laravel ──
+laravel-app/vendor/
+laravel-app/node_modules/
+laravel-app/storage/
+laravel-app/.env
+laravel-app/public/storage
+laravel-app/public/hot
+
+# ── Misc ──
+*.zip
+*.tar.gz
+*.rar
+*.rar

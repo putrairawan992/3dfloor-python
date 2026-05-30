@@ -3,17 +3,17 @@
 Examples:
 
     # Fastest path (classical + fallback scale guess):
-    python convert.py samples/simple-stylish.png -o output/plan.json --debug output/
+    python convert.py samples/sample-image.png -o output/plan.json --debug output/
 
     # Manual scale:
-    python convert.py samples/simple-stylish.png -o output/plan.json --cm-per-pixel 0.85
+    python convert.py samples/sample-image.png -o output/plan.json --cm-per-pixel 0.85
 
     # Two-point calibration (image-pixel coords + real distance in cm):
-    python convert.py samples/simple-stylish.png -o output/plan.json \
+    python convert.py samples/sample-image.png -o output/plan.json \
         --calib 120 200 540 200 --calib-cm 400
 
     # OCR auto + fallback (requires easyocr installed):
-    python convert.py samples/simple-stylish.png -o output/plan.json --scale ocr
+    python convert.py samples/sample-image.png -o output/plan.json --scale ocr
 """
 
 from __future__ import annotations
@@ -32,9 +32,9 @@ def main() -> int:
     p.add_argument("-o", "--output", default="plan.json", help="Output JSON path")
     p.add_argument(
         "--backend",
-        choices=["classical", "cubicasa", "roomformer", "structuredformer"],
+        choices=["classical", "cubicasa", "roomformer", "structuredformer", "yolo", "maskrcnn"],
         default="classical",
-        help="Wall detection backend (structuredformer = roomformer)",
+        help="Wall detection backend (structuredformer = roomformer; maskrcnn = Mask R-CNN)",
     )
     p.add_argument(
         "--scale",
@@ -74,6 +74,8 @@ def main() -> int:
 
     fp = result.blueprint3d_json["floorplan"]
     print(f"[OK] Backend       : {result.backend}")
+    if result.debug.get("detection", {}).get("auto_fallback"):
+        print(f"[WARN] {result.debug['detection'].get('auto_fallback_reason', 'Auto-fallback to classical')}")
     print(f"[OK] Scale method  : {result.scale_method}  (cm/px = {result.cm_per_pixel:.4f})")
     print(f"[OK] Corners       : {len(fp['corners'])}")
     print(f"[OK] Walls         : {len(fp['walls'])}")

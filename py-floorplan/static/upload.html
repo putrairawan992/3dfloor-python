@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FloorPlanTo3D — Upload &amp; Convert</title>
+
+  <link href="/static/viewer/css/bootstrap.css" rel="stylesheet">
+  <link href="/static/viewer/css/example.css" rel="stylesheet">
+
+  <script src="/static/viewer/js/three.min.js"></script>
+  <script src="/static/viewer/js/blueprint3d.js"></script>
+  <script src="/static/viewer/js/jquery.js"></script>
+  <script src="/static/viewer/js/bootstrap.js"></script>
+
+  <style>
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:'Segoe UI',system-ui,sans-serif; background:#0f172a; color:#e2e8f0;
+           min-height:100vh; display:flex; flex-direction:column; }
+
+    /* ── Top Bar ── */
+    .topbar { display:flex; align-items:center; gap:16px; padding:12px 24px;
+              background:#1e293b; border-bottom:1px solid #334155; flex-wrap:wrap; }
+    .topbar .logo { font-size:20px; font-weight:700; color:#fff; white-space:nowrap; }
+    .topbar .logo span { color:#3b82f6; }
+    .topbar .status { font-size:13px; color:#94a3b8; }
+    .topbar .status b { color:#22c55e; }
+    .topbar .spacer { flex:1; }
+
+    /* ── Main Layout ── */
+    .main { display:flex; flex:1; overflow:hidden; }
+    .panel { padding:16px; overflow:auto; }
+    .panel-left { flex:0 0 340px; background:#1e293b; border-right:1px solid #334155;
+                  display:flex; flex-direction:column; gap:16px; }
+    .panel-center { flex:1; display:flex; flex-direction:column; position:relative; }
+    .panel-right { flex:0 0 300px; background:#1e293b; border-left:1px solid #334155;
+                   display:flex; flex-direction:column; gap:12px; }
+
+    /* ── Upload Zone ── */
+    .upload-zone { border:2px dashed #475569; border-radius:12px; padding:32px 16px;
+                   text-align:center; cursor:pointer; transition:all .2s;
+                   background:#0f172a; }
+    .upload-zone:hover, .upload-zone.dragover { border-color:#3b82f6; background:#1e3a5f; }
+    .upload-zone .icon { font-size:40px; margin-bottom:8px; }
+    .upload-zone p { color:#94a3b8; font-size:14px; margin:0; }
+    .upload-zone .supported { font-size:11px; color:#64748b; margin-top:4px; }
+    #file-input { display:none; }
+
+    /* ── Preview ── */
+    #preview-container { position:relative; }
+    #preview { width:100%; max-height:200px; object-fit:contain; border-radius:8px;
+               border:1px solid #334155; background:#000; display:none; }
+
+    /* ── Controls ── */
+    .control-group { display:flex; flex-direction:column; gap:6px; }
+    .control-group label { font-size:12px; font-weight:600; color:#94a3b8;
+                           text-transform:uppercase; letter-spacing:.05em; }
+    .control-group select, .control-group input { padding:8px 12px; border-radius:6px;
+               border:1px solid #475569; background:#0f172a; color:#e2e8f0;
+               font-size:14px; }
+    .control-group select:focus, .control-group input:focus { outline:none;
+               border-color:#3b82f6; }
+
+    #btn-convert { width:100%; padding:12px; border:none; border-radius:8px;
+                   background:#2563eb; color:#fff; font-size:15px; font-weight:600;
+                   cursor:pointer; transition:all .2s; }
+    #btn-convert:hover { background:#1d4ed8; }
+    #btn-convert:disabled { background:#475569; cursor:not-allowed; }
+
+    /* ── Progress ── */
+    #progress { display:none; margin-top:8px; }
+    #progress .bar { height:4px; background:#334155; border-radius:2px; overflow:hidden; }
+    #progress .bar .fill { height:100%; background:#3b82f6; width:0%;
+                           transition:width .3s; border-radius:2px; }
+    #progress .text { font-size:12px; color:#94a3b8; margin-top:4px; }
+
+    /* ── Stats ── */
+    .stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .stat-card { background:#0f172a; border-radius:8px; padding:12px; text-align:center; }
+    .stat-card .val { font-size:24px; font-weight:700; color:#fff; }
+    .stat-card .lbl { font-size:11px; color:#64748b; margin-top:2px; }
+
+    /* ── 3D Viewer ── */
+    #viewer3d { flex:1; background:#0f172a; border-radius:8px; position:relative;
+                overflow:hidden; margin:8px; }
+    #viewer3d .placeholder { position:absolute; inset:0; display:flex;
+               align-items:center; justify-content:center; color:#475569;
+               font-size:18px; }
+    #loading-overlay { position:absolute; inset:0; display:none; align-items:center;
+               justify-content:center; background:rgba(15,23,42,.85); z-index:10; }
+    #loading-overlay .spinner { border:3px solid #334155; border-top-color:#3b82f6;
+               border-radius:50%; width:40px; height:40px; animation:spin .8s linear infinite; }
+    @keyframes spin { to{transform:rotate(360deg)} }
+
+    /* ── Right Panel: Items ── */
+    #items-list { flex:1; overflow:auto; }
+    #items-list .item-row { display:flex; justify-content:space-between; padding:8px 0;
+               border-bottom:1px solid #1e293b; font-size:13px; }
+    #items-list .item-row .name { color:#e2e8f0; text-transform:capitalize; }
+    #items-list .item-row .pos { color:#64748b; font-size:11px; }
+
+    /* ── View Toggle ── */
+    .view-toggle { display:flex; gap:4px; }
+    .view-toggle button { flex:1; padding:8px; border:1px solid #475569; border-radius:6px;
+               background:#0f172a; color:#94a3b8; font-size:13px; cursor:pointer; }
+    .view-toggle button.active { background:#2563eb; color:#fff; border-color:#2563eb; }
+
+    /* ── Result Actions ── */
+    #result-actions { display:none; flex-direction:column; gap:8px; }
+    #result-actions button { width:100%; padding:8px; border-radius:6px; border:1px solid #475569;
+               background:#0f172a; color:#e2e8f0; font-size:13px; cursor:pointer; }
+
+    /* Responsive */
+    @media (max-width:900px) {
+      .main { flex-direction:column; }
+      .panel-left, .panel-right { flex:unset; width:100%; max-height:300px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════ TOP BAR ═══════════ -->
+<div class="topbar">
+  <div class="logo">FloorPlan<span>To3D</span></div>
+  <div class="status">
+    API: <b id="api-status">checking...</b> &nbsp;|&nbsp;
+    Backend: <b id="api-backend">-</b>
+  </div>
+  <div class="spacer"></div>
+  <div class="view-toggle" id="view-toggle" style="display:none">
+    <button id="btn-3d" class="active">3D</button>
+    <button id="btn-2d">2D</button>
+  </div>
+</div>
+
+<!-- ═══════════ MAIN ═══════════ -->
+<div class="main">
+
+  <!-- LEFT PANEL: Upload + Controls -->
+  <div class="panel panel-left">
+    <div class="upload-zone" id="upload-zone">
+      <div class="icon">🏠</div>
+      <p><b>Click to upload</b> or drag &amp; drop</p>
+      <p class="supported">PNG, JPG, JPEG — floor plan image</p>
+    </div>
+    <input type="file" id="file-input" accept="image/png,image/jpeg,image/jpg">
+
+    <div id="preview-container">
+      <img id="preview" alt="Preview">
+    </div>
+
+    <div class="control-group">
+      <label>Detection Backend <span id="backend-note" style="color:#f59e0b;font-weight:400;"></span></label>
+      <select id="backend-select">
+        <option value="classical">✅ Classical OpenCV (always available)</option>
+        <option value="cubicasa">CubiCasa5K</option>
+        <option value="maskrcnn-remote">Mask R-CNN (Remote API) — requires FloorPlanTo3D-API</option>
+        <option value="roomformer">RoomFormer</option>
+        <option value="yolo">YOLOv11</option>
+        <option value="maskrcnn">Mask R-CNN (Local TF1.x)</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label>Scale Mode</label>
+      <select id="scale-select">
+        <option value="fallback">Auto (fallback ~6m wall)</option>
+        <option value="manual">Manual (cm/pixel)</option>
+        <option value="ocr">OCR (auto-detect)</option>
+        <option value="points">Two-Point Calibration</option>
+      </select>
+    </div>
+
+    <div class="control-group" id="manual-scale-group" style="display:none">
+      <label>CM per Pixel</label>
+      <input type="number" id="cm-per-pixel" value="1.0" step="0.01" min="0.1">
+    </div>
+
+    <button id="btn-convert" disabled>Convert to 3D</button>
+
+    <div id="progress">
+      <div class="bar"><div class="fill" id="progress-fill"></div></div>
+      <div class="text" id="progress-text">Preparing...</div>
+    </div>
+  </div>
+
+  <!-- CENTER: 3D Viewer -->
+  <div class="panel panel-center" id="panel-center">
+    <div id="viewer3d">
+      <div class="placeholder">Upload a floor plan image to start</div>
+      <div id="loading-overlay"><div class="spinner"></div></div>
+    </div>
+    <div id="floorplanner" style="display:none; position:absolute; inset:0;">
+      <canvas id="floorplanner-canvas" style="width:100%;height:100%"></canvas>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL: Results -->
+  <div class="panel panel-right" id="panel-right">
+    <h3 style="font-size:14px;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;">Detection Results</h3>
+    <div class="stats" id="stats">
+      <div class="stat-card">
+        <div class="val" id="stat-walls">-</div>
+        <div class="lbl">Walls</div>
+      </div>
+      <div class="stat-card">
+        <div class="val" id="stat-doors">-</div>
+        <div class="lbl">Doors</div>
+      </div>
+      <div class="stat-card">
+        <div class="val" id="stat-windows">-</div>
+        <div class="lbl">Windows</div>
+      </div>
+      <div class="stat-card">
+        <div class="val" id="stat-corners">-</div>
+        <div class="lbl">Corners</div>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <label>Detected Items</label>
+    </div>
+    <div id="items-list">
+      <div style="color:#475569;font-size:13px;">No items yet</div>
+    </div>
+
+    <!-- Detection overlay (large) -->
+    <div id="overlay-container" style="display:none; margin-top:8px;">
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+        <span style="font-size:11px; color:#9ca3af; text-transform:uppercase; letter-spacing:.05em;">Detection Overlay</span>
+        <span id="overlay-status" style="font-size:11px;"></span>
+      </div>
+      <img id="overlay-img" style="width:100%; border-radius:8px; border:1px solid #334155;" />
+      <p style="font-size:11px; color:#64748b; margin-top:4px;">
+        🔴 Red lines = detected walls. Must match original wall positions.<br/>
+        If lines are wrong: try different backend. If lines match but 3D is wrong: fix Scale.
+      </p>
+    </div>
+
+    <div id="result-actions">
+      <button id="btn-download-json">📥 Download JSON</button>
+      <button id="btn-retry-classical" style="display:none;">🔄 Retry Classical</button>
+      <button id="btn-retry-cubicasa" style="display:none;">🔄 Retry CubiCasa5K</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════
+//  CONFIG
+// ══════════════════════════════════════════════════════════════
+const API_BASE = window.location.origin;  // same origin as this page
+let selectedFile = null;
+let lastResult = null;
+let bp3d = null;
+
+// ══════════════════════════════════════════════════════════════
+//  INIT — check API health + auto-configure backends
+// ══════════════════════════════════════════════════════════════
+let availableBackends = {};
+(async function init() {
+  try {
+    const r = await fetch(API_BASE + '/health');
+    const h = await r.json();
+    const backends = h.backends || {};
+
+    // Store availability
+    availableBackends = backends;
+
+    document.getElementById('api-status').innerHTML =
+      h.status === 'ok' ? '<span style="color:#22c55e">ONLINE</span>' : '<span style="color:#ef4444">ERROR</span>';
+
+    // Default to the first READY backend
+    const select = document.getElementById('backend-select');
+    let defaultSet = false;
+    for (const opt of select.options) {
+      const key = opt.value;
+      const info = backends[key] || {};
+      if (info.ready) {
+        if (!defaultSet) { select.value = key; defaultSet = true; }
+        opt.textContent = '✅ ' + opt.textContent.replace(/^[✅⚠️❌]\s*/, '');
+      } else if (key === 'maskrcnn-remote') {
+        opt.textContent = '⚠️ ' + opt.textContent.replace(/^[✅⚠️❌]\s*/, '');
+      } else if (key === 'maskrcnn') {
+        opt.textContent = '❌ ' + opt.textContent.replace(/^[✅⚠️❌]\s*/, '');
+      }
+    }
+
+    document.getElementById('api-backend').textContent =
+      (backends['classical'] && backends['classical'].ready) ? 'Classical ✓' : '-';
+
+    // Show note if maskrcnn-remote is selected but not available
+    updateBackendNote();
+    select.addEventListener('change', updateBackendNote);
+
+  } catch(e) {
+    document.getElementById('api-status').innerHTML = '<span style="color:#ef4444">OFFLINE</span>';
+  }
+})();
+
+function updateBackendNote() {
+  const val = document.getElementById('backend-select').value;
+  const note = document.getElementById('backend-note');
+  note.textContent = '';
+  if (val === 'maskrcnn-remote' && availableBackends['maskrcnn-remote'] && !availableBackends['maskrcnn-remote'].ready) {
+    note.textContent = '— Start FloorPlanTo3D-API first: python application.py (port 5000)';
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  UPLOAD
+// ══════════════════════════════════════════════════════════════
+const zone = document.getElementById('upload-zone');
+const fileInput = document.getElementById('file-input');
+const preview = document.getElementById('preview');
+const btnConvert = document.getElementById('btn-convert');
+
+zone.addEventListener('click', () => fileInput.click());
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+zone.addEventListener('drop', e => {
+  e.preventDefault();
+  zone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length) handleFile(fileInput.files[0]);
+});
+
+function handleFile(file) {
+  if (!file.type.match(/image\/(png|jpeg|jpg)/)) {
+    alert('Please select a PNG or JPG image.');
+    return;
+  }
+  selectedFile = file;
+  const url = URL.createObjectURL(file);
+  preview.src = url;
+  preview.style.display = 'block';
+  btnConvert.disabled = false;
+  btnConvert.textContent = '🚀 Convert to 3D';
+}
+
+// ══════════════════════════════════════════════════════════════
+//  SCALE TOGGLE
+// ══════════════════════════════════════════════════════════════
+document.getElementById('scale-select').addEventListener('change', function() {
+  document.getElementById('manual-scale-group').style.display =
+    this.value === 'manual' ? 'flex' : 'none';
+});
+
+// ══════════════════════════════════════════════════════════════
+//  CONVERT
+// ══════════════════════════════════════════════════════════════
+btnConvert.addEventListener('click', async () => {
+  if (!selectedFile) return;
+
+  btnConvert.disabled = true;
+  btnConvert.textContent = '⏳ Converting...';
+  showProgress(true);
+  setProgress(10, 'Uploading image...');
+
+  let backend = document.getElementById('backend-select').value;
+
+  // Auto-fallback: if maskrcnn-remote is not available, use classical
+  if (backend === 'maskrcnn-remote' && availableBackends['maskrcnn-remote'] && !availableBackends['maskrcnn-remote'].ready) {
+    backend = 'classical';
+    document.getElementById('backend-select').value = 'classical';
+    updateBackendNote();
+    setProgress(5, 'Mask R-CNN API not available — falling back to Classical OpenCV');
+    await new Promise(r => setTimeout(r, 1500));
+  }
+
+  const form = new FormData();
+  form.append('image', selectedFile);
+  form.append('backend', backend);
+  form.append('scale_mode', document.getElementById('scale-select').value);
+
+  if (document.getElementById('scale-select').value === 'manual') {
+    form.append('cm_per_pixel', document.getElementById('cm-per-pixel').value || '1.0');
+  }
+
+  try {
+    setProgress(30, 'Sending to API...');
+    const r = await fetch(API_BASE + '/convert', { method: 'POST', body: form });
+
+    setProgress(70, 'Processing result...');
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({ detail: r.statusText }));
+      throw new Error(err.detail || 'HTTP ' + r.status);
+    }
+
+    const data = await r.json();
+    lastResult = data;
+
+    setProgress(90, 'Rendering 3D view...');
+    updateStats(data);
+    updateItems(data);
+    
+    // Show debug overlay (large format)
+    const overlayContainer = document.getElementById('overlay-container');
+    const overlayImg = document.getElementById('overlay-img');
+    if (data.overlay_base64) {
+      overlayImg.src = 'data:image/png;base64,' + data.overlay_base64;
+      overlayContainer.style.display = 'block';
+      const status = document.getElementById('overlay-status');
+      const wallCount = data.stats.walls || 0;
+      if (wallCount > 10) {
+        status.innerHTML = '<span style="color:#22c55e;">✅ ' + wallCount + ' walls detected</span>';
+      } else if (wallCount > 0) {
+        status.innerHTML = '<span style="color:#f59e0b;">⚠️ Only ' + wallCount + ' walls — try different backend</span>';
+      } else {
+        status.innerHTML = '<span style="color:#ef4444;">❌ No walls detected</span>';
+      }
+    } else {
+      overlayContainer.style.display = 'none';
+    }
+
+    // Show retry buttons
+    const currentBackend = document.getElementById('backend-select').value;
+    document.getElementById('btn-retry-classical').style.display = currentBackend !== 'classical' ? 'inline-block' : 'none';
+    document.getElementById('btn-retry-cubicasa').style.display = currentBackend !== 'cubicasa' ? 'inline-block' : 'none';
+
+    renderBlueprint3d(data);
+
+    setProgress(100, 'Done!');
+    setTimeout(() => showProgress(false), 1500);
+
+    btnConvert.textContent = '🔄 Convert Again';
+    btnConvert.disabled = false;
+    document.getElementById('view-toggle').style.display = 'flex';
+    document.getElementById('result-actions').style.display = 'flex';
+
+  } catch(err) {
+    const msg = err.message || 'Unknown error';
+    if (msg.includes('FloorPlanTo3D-API') || msg.includes('5000')) {
+      setProgress(0, '⚠️ Mask R-CNN API not running. Start it with: python application.py (port 5000), or switch to Classical backend.');
+    } else {
+      setProgress(0, 'Error: ' + msg);
+    }
+    btnConvert.textContent = '❌ Retry';
+    btnConvert.disabled = false;
+    console.error(err);
+  }
+});
+
+// ══════════════════════════════════════════════════════════════
+//  STATS + ITEMS
+// ══════════════════════════════════════════════════════════════
+function updateStats(data) {
+  const fp = (data.blueprint3d && data.blueprint3d.floorplan) || {};
+  const stats = data.stats || {};
+  const debug = (data.debug && data.debug.detection) || {};
+
+  document.getElementById('stat-walls').textContent = stats.walls || fp.walls?.length || '-';
+  document.getElementById('stat-corners').textContent = stats.corners || Object.keys(fp.corners||{}).length || '-';
+  document.getElementById('stat-doors').textContent = debug.num_doors ?? '-';
+  document.getElementById('stat-windows').textContent = debug.num_windows ?? '-';
+
+  document.getElementById('api-backend').textContent = stats.backend || '-';
+}
+
+function updateItems(data) {
+  const items = (data.blueprint3d && data.blueprint3d.items) || [];
+  const list = document.getElementById('items-list');
+  if (!items.length) {
+    list.innerHTML = '<div style="color:#475569;font-size:13px;">No items detected</div>';
+    return;
+  }
+  list.innerHTML = items.map(it => `
+    <div class="item-row">
+      <span class="name">${it.item_name || 'unknown'}</span>
+      <span class="pos">${it.xpos??'?'}, ${it.ypos??'?'}</span>
+    </div>
+  `).join('');
+}
+
+// ══════════════════════════════════════════════════════════════
+//  3D RENDERING (Blueprint3D)
+// ══════════════════════════════════════════════════════════════
+function renderBlueprint3d(data) {
+  const container = document.getElementById('viewer3d');
+  // Remove placeholder
+  const ph = container.querySelector('.placeholder');
+  if (ph) ph.remove();
+
+  // Destroy previous instance
+  if (bp3d) {
+    try { bp3d.dispose && bp3d.dispose(); } catch(e) {}
+    bp3d = null;
+  }
+
+  // Clean and re-create canvas containers
+  const existingCanvas = container.querySelector('canvas');
+  if (existingCanvas) existingCanvas.remove();
+
+  // Add a div for the three.js renderer
+  let threeDiv = container.querySelector('#three-container');
+  if (!threeDiv) {
+    threeDiv = document.createElement('div');
+    threeDiv.id = 'three-container';
+    threeDiv.style.cssText = 'position:absolute;inset:0;';
+    container.appendChild(threeDiv);
+  }
+
+  const opts = {
+    floorplannerElement: 'floorplanner-canvas',
+    threeElement: '#three-container',
+    threeCanvasElement: 'three-canvas',
+    textureDir: 'rooms/textures/',
+    widget: false,
+  };
+
+  bp3d = new BP3D.Blueprint3d(opts);
+  const jsonStr = JSON.stringify(data.blueprint3d);
+  bp3d.model.loadSerialized(jsonStr);
+
+  // Show 3D view
+  setView('3d');
+}
+
+function setView(mode) {
+  const viewer3d = document.getElementById('viewer3d');
+  const floorplanner = document.getElementById('floorplanner');
+  const btn3d = document.getElementById('btn-3d');
+  const btn2d = document.getElementById('btn-2d');
+
+  if (mode === '2d') {
+    viewer3d.style.display = 'none';
+    floorplanner.style.display = 'block';
+    btn3d.classList.remove('active');
+    btn2d.classList.add('active');
+  } else {
+    viewer3d.style.display = 'block';
+    floorplanner.style.display = 'none';
+    btn3d.classList.add('active');
+    btn2d.classList.remove('active');
+  }
+}
+
+document.getElementById('btn-3d').addEventListener('click', () => setView('3d'));
+document.getElementById('btn-2d').addEventListener('click', () => setView('2d'));
+
+// ══════════════════════════════════════════════════════════════
+//  PROGRESS
+// ══════════════════════════════════════════════════════════════
+function showProgress(show) {
+  document.getElementById('progress').style.display = show ? 'block' : 'none';
+}
+function setProgress(pct, text) {
+  document.getElementById('progress-fill').style.width = pct + '%';
+  document.getElementById('progress-text').textContent = text;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  DOWNLOAD
+// ══════════════════════════════════════════════════════════════
+document.getElementById('btn-download-json').addEventListener('click', () => {
+  if (!lastResult) return;
+  const blob = new Blob([JSON.stringify(lastResult.blueprint3d, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'floorplan.json';
+  a.click();
+});
+
+document.getElementById('btn-download-image').addEventListener('click', () => {
+  if (!selectedFile) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(selectedFile);
+  a.download = selectedFile.name;
+  a.click();
+});
+
+// Retry with different backend
+function retryWith(backend) {
+  document.getElementById('backend-select').value = backend;
+  updateBackendNote();
+  btnConvert.click();
+}
+document.getElementById('btn-retry-classical').addEventListener('click', () => retryWith('classical'));
+document.getElementById('btn-retry-cubicasa').addEventListener('click', () => retryWith('cubicasa'));
+</script>
+
+</body>
+</html>

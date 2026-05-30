@@ -7,6 +7,7 @@
  *   POST /upload              -> handle upload + call Python /convert
  *   GET  /plan/{id}           -> JSON of a stored plan
  *   GET  /viewer/{id}         -> 3D Blueprint3D viewer for a plan
+ *   GET  /pixel3d              -> Pixel-to-3D direct viewer (no Python needed)
  *   GET  /source/{id}         -> raw source image
  *
  * Storage:
@@ -54,6 +55,40 @@ if (preg_match('#^/viewer/([a-f0-9-]+)$#i', $uri, $m)) {
     exit;
 }
 
+if ($uri === '/pixel3d' || $uri === '/pixel3d/') {
+    header('Content-Type: text/html; charset=utf-8');
+    readfile(__DIR__ . '/../views/pixel3d.html');
+    exit;
+}
+
+// Proxy pixel3d image upload to Python /convert/pixel endpoint
+if ($method === 'POST' && $uri === '/pixel3d/convert') {
+    handle_pixel3d_convert();
+    exit;
+}
+
+if ($uri === '/blueprint3d' || $uri === '/blueprint3d/') {
+    $masterDir = __DIR__ . '/../../blueprint3d-master/blueprint3d-master/example';
+    header('Content-Type: text/html; charset=utf-8');
+    readfile($masterDir . '/index.html');
+    exit;
+}
+
+// Serve static assets for the master Blueprint3D example
+if (preg_match('#^/blueprint3d/(.+)$#', $uri, $m)) {
+    $masterDir = __DIR__ . '/../../blueprint3d-master/blueprint3d-master/example';
+    $assetPath = $masterDir . '/' . $m[1];
+    if (file_exists($assetPath) && is_file($assetPath)) {
+        $ext = strtolower(pathinfo($assetPath, PATHINFO_EXTENSION));
+        $mimes = ['js'=>'application/javascript','css'=>'text/css','png'=>'image/png',
+                  'jpg'=>'image/jpeg','svg'=>'image/svg+xml','woff'=>'font/woff',
+                  'ttf'=>'font/ttf','json'=>'application/json','glb'=>'model/gltf-binary'];
+        header('Content-Type: ' . ($mimes[$ext] ?? 'application/octet-stream'));
+        readfile($assetPath);
+        exit;
+    }
+}
+
 http_response_code(404);
 echo "Not Found: " . htmlspecialchars($uri);
 
@@ -65,6 +100,41 @@ function render_upload_form(): void
 {
     $tpl = file_get_contents(__DIR__ . '/../views/upload.html');
     echo $tpl;
+}
+
+function handle_pixel3d_convert(): void
+{
+    if (!isset($_FILES['image']) || $_FILES['image']['error'] !== UPLOAD_ERR_OK) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Upload failed']);
+        return;
+    }
+
+    $ch = curl_init(PY_SERVICE_URL . '/convert/pixel');
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 120,
+        CURLOPT_POSTFIELDS => [
+            'image' => new CURLFile(
+                $_FILES['image']['tmp_name'],
+                $_FILES['image']['type'],
+                $_FILES['image']['name']
+            ),
+        ],
+    ]);
+    $response = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($httpCode !== 200) {
+        http_response_code(502);
+        echo json_encode(['error' => 'Python service error', 'response' => $response]);
+        return;
+    }
+
+    header('Content-Type: application/json');
+    echo $response;
 }
 
 function handle_upload(): void
@@ -101,7 +171,7 @@ function handle_upload(): void
     if (!empty($_POST['calib_y2']))     { $form['calib_y2']    = $_POST['calib_y2']; }
     if (!empty($_POST['calib_cm']))     { $form['calib_cm']    = $_POST['calib_cm']; }
 
-    $ch = curl_init(PY_SERVICE_URL . '/convert');
+    $ch = curl_init(PY_SERVICE_URL . ($form['backend'] === 'pixel' ? '/convert/pixel' : '/convert'));
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POST           => true,

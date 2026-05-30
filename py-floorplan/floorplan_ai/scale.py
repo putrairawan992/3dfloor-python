@@ -169,16 +169,20 @@ def fallback_calibration(graph: dict, assumed_longest_wall_cm: float = 600.0) ->
     walls = graph.get("walls", [])
     if not walls:
         return CalibrationResult(cm_per_pixel=1.0, method="fallback", details={"note": "no walls"})
-    longest = 0.0
+    lengths = []
     for wall in walls:
         c1 = corners[wall["corner1"]]
         c2 = corners[wall["corner2"]]
         L = math.hypot(c2["x"] - c1["x"], c2["y"] - c1["y"])
-        longest = max(longest, L)
-    if longest < 1:
+        lengths.append(L)
+    lengths.sort()
+    # Use 90th percentile — robust against outlier measurement lines
+    # that might be detected as a single very long "wall".
+    robust_longest = lengths[min(int(len(lengths) * 0.9), len(lengths) - 1)]
+    if robust_longest < 1:
         return CalibrationResult(cm_per_pixel=1.0, method="fallback")
     return CalibrationResult(
-        cm_per_pixel=assumed_longest_wall_cm / longest,
+        cm_per_pixel=assumed_longest_wall_cm / robust_longest,
         method="fallback",
-        details={"longest_wall_px": longest, "assumed_cm": assumed_longest_wall_cm},
+        details={"robust_longest_wall_px": robust_longest, "assumed_cm": assumed_longest_wall_cm},
     )

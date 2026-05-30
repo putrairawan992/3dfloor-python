@@ -1,7 +1,0 @@
-# Optional RoomFormer / StructuredFormer backend (GPU recommended).
-# Clone first: git clone https://github.com/ywyue/RoomFormer vendor/RoomFormer
-#
-# Install base ML stack (versions may need pinning to match RoomFormer repo):
-torch>=2.0
-torchvision>=0.15
-# RoomFormer also needs Deformable DETR ops from its repo — see vendor README.

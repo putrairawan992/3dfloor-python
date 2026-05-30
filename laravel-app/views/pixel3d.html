@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Pixel-to-3D Floor Plan</title>
+  <style>
+    body { margin:0; font-family: Arial, sans-serif; background:#1a1a2e; color:#fff; }
+    .topbar { padding:10px 20px; background:#0f0f23; display:flex; gap:12px; align-items:center; }
+    .topbar h1 { font-size:16px; margin:0; }
+    .topbar button, .topbar input[type=file] { background:#e94560; color:#fff; border:none; 
+      padding:8px 14px; border-radius:4px; cursor:pointer; }
+    .topbar label { font-size:13px; color:#aaa; }
+    .layout { display:flex; height:calc(100vh - 52px); }
+    .preview { flex:0 0 30%; padding:12px; background:#16213e; overflow:auto; }
+    .preview img { max-width:100%; border:1px solid #333; border-radius:4px; }
+    .viewer { flex:1; position:relative; }
+    .status { padding:4px 12px; font-size:12px; color:#aaa; }
+    .stats { display:flex; gap:8px; }
+    .stat { padding:2px 8px; border-radius:4px; font-size:11px; }
+    .stat-door { background:#e94560; color:#fff; }
+    .stat-window { background:#3b82f6; color:#fff; }
+    .stat-wall { background:#8b7355; color:#fff; }
+  </style>
+</head>
+<body>
+<div class="topbar">
+  <h1>⚡ Pixel-to-3D Floor Plan</h1>
+  <input type="file" id="fileInput" accept="image/png,image/jpeg" />
+  <button id="btnRender">Render 3D</button>
+  <button id="btnReset">Reset View</button>
+  <button id="btnTop">Top View</button>
+  <span class="status" id="status">Upload a floor plan PNG/JPG</span>
+  <span class="stats" id="stats"></span>
+</div>
+<div class="layout">
+  <div class="preview" id="preview">
+    <p style="color:#888;text-align:center;margin-top:40%">Upload an image<br>to see the 3D preview</p>
+  </div>
+  <div class="viewer" id="viewer"></div>
+</div>
+
+<script src="/bp3d/js/three.min.js"></script>
+<script>
+(function() {
+  var scene, camera, renderer, controls;
+  var wallGroup, itemGroup;
+
+  // Init Three.js
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1a1a2e);
+
+  camera = new THREE.PerspectiveCamera(45, 1, 1, 50000);
+  camera.position.set(0, 800, 800);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(new THREE.Vector3(0, 0, 0));
+
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  document.getElementById('viewer').appendChild(renderer.domElement);
+
+  // Grid helper
+  var grid = new THREE.GridHelper(2000, 40, 0x333355, 0x222244);
+  scene.add(grid);
+
+  // Lights
+  scene.add(new THREE.AmbientLight(0x888888));
+  var light = new THREE.DirectionalLight(0xffffff, 1.2);
+  light.position.set(1, 1, 1);
+  scene.add(light);
+  var light2 = new THREE.DirectionalLight(0xffffff, 0.6);
+  light2.position.set(-0.5, 1, -0.5);
+  scene.add(light2);
+
+  wallGroup = new THREE.Group();
+  itemGroup = new THREE.Group();
+  scene.add(wallGroup);
+  scene.add(itemGroup);
+
+  // Orbit-like controls
+  var isDragging = false, prevX = 0, prevY = 0;
+  var camTheta = Math.PI/4, camPhi = Math.PI/3, camDist = 1500;
+
+  function updateCamera() {
+    camera.position.x = camDist * Math.sin(camPhi) * Math.cos(camTheta);
+    camera.position.y = camDist * Math.cos(camPhi);
+    camera.position.z = camDist * Math.sin(camPhi) * Math.sin(camTheta);
+    camera.lookAt(new THREE.Vector3(0, 0, 0));
+  }
+
+  renderer.domElement.addEventListener('mousedown', function(e) { isDragging = true; prevX = e.clientX; prevY = e.clientY; });
+  renderer.domElement.addEventListener('mousemove', function(e) {
+    if (!isDragging) return;
+    camTheta += (e.clientX - prevX) * 0.005;
+    camPhi = Math.max(0.05, Math.min(1.55, camPhi - (e.clientY - prevY) * 0.005));
+    prevX = e.clientX; prevY = e.clientY;
+    updateCamera();
+  });
+  renderer.domElement.addEventListener('mouseup', function() { isDragging = false; });
+  renderer.domElement.addEventListener('wheel', function(e) {
+    camDist = Math.max(50, Math.min(50000, camDist + e.deltaY * 2));
+    updateCamera();
+    e.preventDefault();
+  });
+  window.addEventListener('resize', resize);
+
+  function resize() {
+    var w = document.getElementById('viewer').clientWidth;
+    var h = document.getElementById('viewer').clientHeight;
+    if (w > 0) { renderer.setSize(w, h); camera.aspect = w/Math.max(h,1); camera.updateProjectionMatrix(); }
+  }
+
+  // --- Build 3D from Blueprint3D JSON ---
+  function buildFromJSON(data) {
+    // Clear old geometry
+    while(wallGroup.children.length > 0) wallGroup.remove(wallGroup.children[0]);
+    while(itemGroup.children.length > 0) itemGroup.remove(itemGroup.children[0]);
+
+    var fp = data.floorplan || data.blueprint3d.floorplan;
+    var items = data.items || (data.blueprint3d && data.blueprint3d.items) || [];
+    var corners = fp.corners;
+    var walls = fp.walls || [];
+
+    // Build walls as extruded shapes
+    var wallMat = new THREE.MeshPhongMaterial({ 
+      color: 0xd4c5a9, specular: 0x111111, shininess: 10, side: THREE.DoubleSide
+    });
+
+    // Create wall mesh from corner pairs
+    var wallGeo = new THREE.Geometry();
+    var wallH = 250; // wall height in cm
+    for (var i = 0; i < walls.length; i++) {
+      var w = walls[i];
+      var c1 = corners[w.corner1], c2 = corners[w.corner2];
+      if (!c1 || !c2) continue;
+      
+      var dx = c2.x - c1.x, dy = c2.y - c1.y;
+      var len = Math.sqrt(dx*dx + dy*dy);
+      if (len < 1) continue;
+
+      var box = new THREE.BoxGeometry(len, wallH, 8);
+      var mesh = new THREE.Mesh(box);
+      mesh.position.x = (c1.x + c2.x) / 2;
+      mesh.position.y = wallH / 2;
+      mesh.position.z = (c1.y + c2.y) / 2;
+      mesh.rotation.y = Math.atan2(dx, dy);
+      mesh.updateMatrix();
+      wallGeo.merge(mesh.geometry, mesh.matrix);
+    }
+    var wallMesh = new THREE.Mesh(wallGeo, wallMat);
+    wallGroup.add(wallMesh);
+
+    // Floor plane
+    var allX = [], allY = [];
+    for (var id in corners) { allX.push(corners[id].x); allY.push(corners[id].y); }
+    if (allX.length > 0) {
+      var minX = Math.min.apply(null, allX), maxX = Math.max.apply(null, allX);
+      var minY = Math.min.apply(null, allY), maxY = Math.max.apply(null, allY);
+      var floorGeo = new THREE.PlaneGeometry(maxX - minX + 100, maxY - minY + 100);
+      var floorMat = new THREE.MeshPhongMaterial({ color: 0x8B7355, side: THREE.DoubleSide });
+      var floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set((minX+maxX)/2, -1, (minY+maxY)/2);
+      wallGroup.add(floor);
+    }
+
+    // Items: doors, windows
+    var doorGeo = new THREE.BoxGeometry(40, 210, 5);
+    var doorMat = new THREE.MeshPhongMaterial({ color: 0xe94560 });
+    var windowGeo = new THREE.BoxGeometry(40, 100, 5);
+    var windowMat = new THREE.MeshPhongMaterial({ color: 0x3b82f6 });
+
+    var doors = 0, windows = 0;
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j];
+      var mesh;
+      if (it.item_type === 7) { // door
+        mesh = new THREE.Mesh(doorGeo, doorMat);
+        doors++;
+      } else if (it.item_type === 3) { // window
+        mesh = new THREE.Mesh(windowGeo, windowMat);
+        windows++;
+      } else continue;
+      mesh.position.set(it.xpos, it.zpos || 105, it.ypos);
+      itemGroup.add(mesh);
+    }
+
+    // Auto-fit camera
+    var span = Math.max(maxX - minX, maxY - minY, 100);
+    camDist = span * 2.5;
+    camTheta = Math.PI / 4; camPhi = Math.PI / 4;
+    updateCamera();
+
+    document.getElementById('status').textContent = 
+      'Walls: ' + walls.length + ' | Doors: ' + doors + ' | Windows: ' + windows;
+    document.getElementById('stats').innerHTML = 
+      '<span class="stat stat-wall">Walls: ' + walls.length + '</span>' +
+      '<span class="stat stat-door">Doors: ' + doors + '</span>' +
+      '<span class="stat stat-window">Windows: ' + windows + '</span>';
+  }
+
+  // --- Upload and convert ---
+  document.getElementById('fileInput').addEventListener('change', function(e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    // Preview image
+    var reader = new FileReader();
+    reader.onload = function(ev) {
+      document.getElementById('preview').innerHTML = '<img src="' + ev.target.result + '" alt="Preview" />';
+    };
+    reader.readAsDataURL(file);
+    document.getElementById('status').textContent = 'Click "Render 3D" to process';
+  });
+
+  document.getElementById('btnRender').addEventListener('click', function() {
+    var file = document.getElementById('fileInput').files[0];
+    if (!file) { alert('Upload an image first'); return; }
+
+    document.getElementById('status').textContent = 'Processing...';
+
+    var formData = new FormData();
+    formData.append('image', file);
+
+    fetch('/pixel3d/convert', { method: 'POST', body: formData })
+      .then(function(r) {
+        if (!r.ok) throw new Error('Server error: ' + r.status);
+        return r.json();
+      })
+      .then(function(data) {
+        buildFromJSON(data);
+      })
+      .catch(function(err) {
+        document.getElementById('status').textContent = 'Error: ' + err.message;
+      });
+  });
+
+  document.getElementById('btnReset').addEventListener('click', function() {
+    camTheta = Math.PI/4; camPhi = Math.PI/3; camDist = 1500;
+    updateCamera();
+  });
+  document.getElementById('btnTop').addEventListener('click', function() {
+    camTheta = 0; camPhi = 0.05; camDist = camDist;
+    updateCamera();
+  });
+
+  resize();
+  updateCamera();
+
+  function animate() { requestAnimationFrame(animate); renderer.render(scene, camera); }
+  animate();
+})();
+</script>
+</body>
+</html>

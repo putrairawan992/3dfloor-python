@@ -90,8 +90,10 @@
             <label>Backend</label>
             <select name="backend" id="backend-select">
               <option value="classical">Classical OpenCV (default)</option>
-              <option value="cubicasa">CubiCasa5K (butuh weights)</option>
-              <option value="structuredformer">StructuredFormer / RoomFormer (butuh weights)</option>
+              <option value="pixel">Pixel Direct (B&W plans — most accurate)</option>
+              <option value="cubicasa">CubiCasa5K</option>
+              <option value="yolo">YOLOv11</option>
+              <option value="structuredformer" disabled>RoomFormer (not configured)</option>
             </select>
             <div class="hint" id="backend-hint">OpenCV cepat, tanpa GPU. CubiCasa &amp; RoomFormer perlu setup di Python service.</div>
           </div>
@@ -161,7 +163,7 @@
   const backendHints = {
     classical: 'OpenCV cepat, tanpa GPU — cocok untuk prototipe denah 2D.',
     cubicasa: 'Segmentasi dinding CubiCasa5K — butuh weights + pip install requirements-cubicasa.txt.',
-    structuredformer: 'RoomFormer (Structured3D) — butuh vendor/RoomFormer + checkpoint; optimal untuk scan 3D, denah 2D pakai density sintetis.',
+    structuredformer: 'RoomFormer (Structured3D) — NOT CONFIGURED. See py-floorplan/scripts/roomformer_setup.md to download checkpoint and enable inference.',
   };
   function refreshBackendHint() {
     backendHint.textContent = backendHints[backendSelect.value] || '';
